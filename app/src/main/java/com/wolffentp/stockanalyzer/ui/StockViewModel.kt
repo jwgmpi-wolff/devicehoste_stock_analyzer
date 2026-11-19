@@ -5,6 +5,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.wolffentp.stockanalyzer.BuildConfig
 import com.wolffentp.stockanalyzer.data.MarketAnalysisRepository
+import com.wolffentp.stockanalyzer.data.MarketHistoryStore
+import android.net.Uri
+import java.io.File
+import kotlinx.coroutines.CancellationException
 import com.wolffentp.stockanalyzer.data.MarketDataException
 import com.wolffentp.stockanalyzer.data.COINBASE_CSV_SOURCE
 import com.wolffentp.stockanalyzer.data.CoinbaseCsvImporter
@@ -17,6 +21,8 @@ import com.wolffentp.stockanalyzer.data.ModelSettingsStore
 import com.wolffentp.stockanalyzer.data.DataStoreModelSettingsStore
 import com.wolffentp.stockanalyzer.data.OllamaModelAnalysisProvider
 import com.wolffentp.stockanalyzer.data.YahooFinanceMarketDataProvider
+import com.wolffentp.stockanalyzer.data.FinnhubMarketDataProvider
+import com.wolffentp.stockanalyzer.data.MarketstackMarketDataProvider
 import com.wolffentp.stockanalyzer.data.DataStoreWatchlistStore
 import com.wolffentp.stockanalyzer.data.WatchlistEntry
 import com.wolffentp.stockanalyzer.data.WatchlistStore
@@ -71,15 +77,19 @@ data class StockUiState(
     val modelOptions: List<String> = DEFAULT_MODEL_OPTIONS,
     val modelStatus: String? = null,
     val importStatus: String? = null,
+    val historyStatus: String? = null,
+    val historyBusy: Boolean = false,
 )
 
 class StockViewModel @JvmOverloads constructor(
     application: Application,
+    private val history: MarketHistoryStore = MarketHistoryStore(File(application.filesDir, "market-history.jsonl")),
     private val repository: MarketAnalysisRepository = MarketAnalysisRepository(
         provider = YahooFinanceMarketDataProvider(),
         analyzer = StockMovementAnalyzer(
             config = AnalyzerConfig(BuildConfig.POSITIVE_THRESHOLD, BuildConfig.NEGATIVE_THRESHOLD),
         ),
+        history = history,
     ),
     private val watchlistStore: WatchlistStore = DataStoreWatchlistStore(application),
     private val modelSettingsStore: ModelSettingsStore = DataStoreModelSettingsStore(application),
@@ -107,13 +117,23 @@ class StockViewModel @JvmOverloads constructor(
 
     private fun loadWatchlist() {
         viewModelScope.launch {
+            val settings = modelSettingsStore.settings.first()
             val entries = watchlistStore.entries.first()
-            mutableState.update { state -> state.copy(rows = entries.map(WatchlistEntry::toRowState)) }
+            mutableState.update { state -> state.copy(
+                rows = entries.map(WatchlistEntry::toRowState), modelSettings = settings,
+                horizon = if (settings.marketDataProvider == "Marketstack") Horizon.ONE_DAY else state.horizon,
+                autoRefresh = settings.marketDataProvider != "Marketstack" && state.autoRefresh,
+            ) }
+            if (settings.marketDataProvider == "Marketstack") autoRefreshJob?.cancel()
             refresh()
         }
     }
 
     fun setHorizon(horizon: Horizon) {
+        if (mutableState.value.modelSettings.marketDataProvider == "Marketstack" && !horizon.isDaily) {
+            mutableState.update { it.copy(modelStatus = "Marketstack EOD supports daily horizons only.") }
+            return
+        }
         mutableState.update { it.copy(horizon = horizon) }
         refresh()
     }
@@ -249,16 +269,32 @@ class StockViewModel @JvmOverloads constructor(
     fun select(symbol: String?) { mutableState.update { it.copy(selectedSymbol = symbol) } }
 
     fun setAutoRefresh(enabled: Boolean) {
+        if (enabled && mutableState.value.modelSettings.marketDataProvider == "Marketstack") {
+            mutableState.update { it.copy(historyStatus = "Marketstack uses manual refresh to protect the account request quota.") }
+            return
+        }
         mutableState.update { it.copy(autoRefresh = enabled) }
         autoRefreshJob?.cancel()
         if (enabled) startAutoRefresh()
     }
 
-    suspend fun saveModelSettings(enabled: Boolean, endpoint: String, model: String, finnhubApiKey: String, providerApiKeys: List<ProviderApiKey>): Boolean {
+    suspend fun saveModelSettings(enabled: Boolean, endpoint: String, model: String, finnhubApiKey: String, providerApiKeys: List<ProviderApiKey>,
+        marketDataProvider: String = "Yahoo Finance", marketstackApiKey: String = ""): Boolean {
         val normalizedEndpoint = endpoint.trim().trimEnd('/')
         val normalizedModel = normalizeRequestedModel(model.trim())
         if (enabled && (!normalizedEndpoint.matches(Regex("^https?://[^\\s]+$")) || normalizedModel.isBlank())) return false
-        val settings = ModelSettings(enabled, normalizedEndpoint, normalizedModel.ifBlank { "qwen3:4b" }, finnhubApiKey.trim(), providerApiKeys)
+        val selectedKey = when (marketDataProvider) {
+            "Finnhub" -> finnhubApiKey
+            "Marketstack" -> marketstackApiKey
+            else -> null
+        }
+        if (marketDataProvider !in listOf("Yahoo Finance", "Finnhub", "Marketstack") ||
+            (selectedKey != null && (selectedKey.isBlank() || selectedKey.any(Char::isISOControl)))) {
+            mutableState.update { it.copy(modelStatus = "Select a supported market-data endpoint and enter that provider's own access key.") }
+            return false
+        }
+        val settings = ModelSettings(enabled, normalizedEndpoint, normalizedModel.ifBlank { "qwen3:4b" }, finnhubApiKey.trim(),
+            providerApiKeys, marketDataProvider, marketstackApiKey.trim())
         try {
             modelSettingsStore.save(settings)
         } catch (error: IOException) {
@@ -268,10 +304,13 @@ class StockViewModel @JvmOverloads constructor(
         mutableState.update {
             it.copy(
                 modelSettings = settings,
+                horizon = if (marketDataProvider == "Marketstack" && !it.horizon.isDaily) Horizon.ONE_DAY else it.horizon,
+                autoRefresh = marketDataProvider != "Marketstack" && it.autoRefresh,
                 endpointOptions = mergedOptions(it.endpointOptions, listOf(normalizedEndpoint).filter(String::isNotBlank)),
                 modelOptions = mergedOptions(it.modelOptions, listOf(settings.model).filter(String::isNotBlank)),
             )
         }
+        if (marketDataProvider == "Marketstack") autoRefreshJob?.cancel()
         refresh()
         return true
     }
@@ -329,9 +368,10 @@ class StockViewModel @JvmOverloads constructor(
             mutableState.update { it.copy(isRefreshing = true) }
             val horizon = mutableState.value.horizon
             val modelSettings = mutableState.value.modelSettings
+            val selectedRepository = selectedRepository(modelSettings)
             val updated = mutableState.value.rows.map { row ->
                 try {
-                    val analysis = repository.analyze(row.symbol, horizon)
+                    val analysis = selectedRepository.analyze(row.symbol, horizon)
                     val mergedAnalysis = analysis.withExtendedSessionFallback(
                         previous = row.analysis,
                         retainedOvernight = row.lastOvernight,
@@ -339,7 +379,10 @@ class StockViewModel @JvmOverloads constructor(
                     )
                     val refreshedRow = row.withRefreshedAnalysis(mergedAnalysis).withRetainedSessions(mergedAnalysis)
                     if (modelSettings.enabled && analysis.recommendation != com.wolffentp.stockanalyzer.domain.Recommendation.UNAVAILABLE) {
-                        runCatching { modelProvider.analyze(mergedAnalysis, modelSettings) }
+                        val historyContext = withContext(Dispatchers.IO) {
+                            history.context(row.symbol, horizon.candleIntervalMinutes, Instant.now())
+                        }
+                        runCatching { modelProvider.analyze(mergedAnalysis, modelSettings, historyContext) }
                             .fold(
                                 onSuccess = { refreshedRow.copy(modelReview = it, modelError = null, error = null) },
                                 onFailure = { refreshedRow.copy(modelReview = null, modelError = it.message ?: "Local model review unavailable", error = null) },
@@ -347,6 +390,7 @@ class StockViewModel @JvmOverloads constructor(
                     } else {
                         refreshedRow.copy(modelReview = null, modelError = null, error = null)
                     }
+
                 } catch (error: Exception) {
                     row.copy(
                         analysis = null,
@@ -362,6 +406,59 @@ class StockViewModel @JvmOverloads constructor(
             }
             mutableState.update { it.copy(rows = updated, isRefreshing = false, lastRefreshAt = Instant.now()) }
             persistWatchlist()
+        }
+    }
+
+    fun backfillHistory() {
+        if (mutableState.value.historyBusy) return
+        val symbols = mutableState.value.rows.map { it.symbol }
+        val selectedRepository = selectedRepository(mutableState.value.modelSettings)
+        viewModelScope.launch {
+            mutableState.update { it.copy(historyBusy = true, historyStatus = "Backfilling daily prices; event coverage depends on the selected provider...") }
+            val failures = mutableListOf<String>()
+            try {
+                for (symbol in symbols) {
+                    try {
+                        selectedRepository.backfill(symbol)?.let { failures.add("$symbol: $it") }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        failures.add("$symbol: ${error.message}")
+                    }
+                }
+                mutableState.update { it.copy(historyStatus = if (failures.isEmpty())
+                    "Backfilled ${symbols.size} symbols. Export history to the Windows trainer. News history is limited to observed events."
+                    else failures.joinToString(" ")) }
+            } finally { mutableState.update { it.copy(historyBusy = false) } }
+        }
+    }
+
+    private fun selectedRepository(settings: ModelSettings): MarketAnalysisRepository {
+        val provider = when (settings.marketDataProvider) {
+            "Finnhub" -> FinnhubMarketDataProvider(settings.finnhubApiKey)
+            "Marketstack" -> MarketstackMarketDataProvider(settings.marketstackApiKey)
+            else -> return repository
+        }
+        return MarketAnalysisRepository(
+            provider = provider,
+            analyzer = StockMovementAnalyzer(config = AnalyzerConfig(BuildConfig.POSITIVE_THRESHOLD, BuildConfig.NEGATIVE_THRESHOLD)),
+            history = history,
+        )
+    }
+
+    fun exportHistory(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    getApplication<Application>().contentResolver.openOutputStream(uri)?.use { history.export(it) }
+                        ?: error("Could not open history export destination.")
+                }
+                mutableState.update { it.copy(historyStatus = "History exported. Import it on Windows to generate datasets and fine-tune locally.") }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                mutableState.update { it.copy(historyStatus = "History export failed: ${error.message}") }
+            }
         }
     }
 

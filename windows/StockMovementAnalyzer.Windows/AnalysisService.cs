@@ -3,16 +3,25 @@ using System.Text.Json;
 
 namespace StockMovementAnalyzer.Windows;
 
-public sealed class AnalysisService(HttpClient httpClient, string? finnhubApiKey = null)
+public sealed class AnalysisService(HttpClient httpClient, string? finnhubApiKey = null, MarketHistoryStore? history = null,
+    bool useFinnhub = false, bool useMarketstack = false, string? marketstackApiKey = null)
 {
-    private const string Provider = "Yahoo Finance";
+    private string Provider => useFinnhub ? FinnhubMarketDataProvider.Name : "Yahoo Finance";
+    private readonly FinnhubMarketDataProvider finnhub = new(httpClient, finnhubApiKey);
+    private readonly MarketstackMarketDataProvider marketstack = new(httpClient, marketstackApiKey);
     private const string ExtendedHoursBaseUrl = "https://query2.finance.yahoo.com";
-    private const string FinnhubBaseUrl = "https://finnhub.io";
     private static readonly TimeZoneInfo EasternTime = TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time");
 
     public async Task<AnalysisResult> AnalyzeAsync(string symbol, HorizonDefinition horizon, CancellationToken cancellationToken)
     {
         var normalized = symbol.Trim().ToUpperInvariant();
+        if (useMarketstack)
+        {
+            if (!horizon.IsDaily) throw new InvalidOperationException("Marketstack EOD supports 1/5/10-day horizons, not intraday predictions.");
+            var dailySnapshot = await marketstack.GetSnapshotAsync(normalized, cancellationToken);
+            history?.Save(dailySnapshot);
+            return new StockAnalyzerEngine().Analyze(dailySnapshot, horizon);
+        }
         var quoteRequest = GetQuoteAsync(normalized, cancellationToken);
         var candlesRequest = GetCandlesAsync(normalized, horizon, cancellationToken);
         var newsRequest = GetNewsAsync(normalized, cancellationToken);
@@ -24,11 +33,36 @@ public sealed class AnalysisService(HttpClient httpClient, string? finnhubApiKey
         try { news = await newsRequest; }
         catch (Exception error) { newsWarning = error.Message; }
         var snapshot = new MarketSnapshot(normalized, Provider, DateTimeOffset.UtcNow, horizon.CandleIntervalMinutes, quote, candles, news, newsWarning);
+        history?.Save(snapshot);
         return new StockAnalyzerEngine().Analyze(snapshot, horizon);
+    }
+
+    public async Task<string?> BackfillAsync(string symbol, CancellationToken cancellationToken)
+    {
+        if (useMarketstack)
+        {
+            var snapshot = await marketstack.GetSnapshotAsync(symbol, cancellationToken);
+            history?.Save(snapshot);
+            return string.Join(" ", new[] { snapshot.DataWarning, MarketstackMarketDataProvider.CoverageWarning }.OfType<string>());
+        }
+        var candles = await GetCandlesAsync(symbol, HorizonDefinition.All.Single(item => item.Id == "ONE_DAY"), cancellationToken);
+        history?.Save(new MarketSnapshot(symbol, Provider, DateTimeOffset.UtcNow, 1440, null, candles));
+        NewsSentimentBatch news;
+        try
+        {
+            news = await GetNewsAsync(symbol, cancellationToken);
+        }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or JsonException)
+        {
+            return $"Daily prices saved; event coverage is incomplete. {error.Message} No historical events were invented.";
+        }
+        history?.Save(new MarketSnapshot(symbol, Provider, DateTimeOffset.UtcNow, 1440, null, [], news));
+        return null;
     }
 
     private async Task<Quote> GetQuoteAsync(string symbol, CancellationToken cancellationToken)
     {
+        if (useFinnhub) return await finnhub.GetQuoteAsync(symbol, cancellationToken);
         using var chart = await GetJsonAsync($"/v8/finance/chart/{Uri.EscapeDataString(symbol)}?interval=1m&range=1d", cancellationToken);
         JsonDocument? quoteSummary = null;
         try { quoteSummary = await GetJsonAsync($"/v7/finance/quote?symbols={Uri.EscapeDataString(symbol)}", cancellationToken); }
@@ -181,15 +215,8 @@ public sealed class AnalysisService(HttpClient httpClient, string? finnhubApiKey
         if (string.IsNullOrWhiteSpace(finnhubApiKey)) return null;
         try
         {
-            using var quote = await GetJsonAsync(
-                $"/api/v1/quote?symbol={Uri.EscapeDataString(symbol)}&token={Uri.EscapeDataString(finnhubApiKey.Trim())}",
-                cancellationToken,
-                FinnhubBaseUrl);
-            var root = quote.RootElement;
-            var price = OptionalDouble(root, "c");
-            var timestamp = OptionalLong(root, "t");
-            if (price is null || timestamp is null || timestamp <= 0) return null;
-            return new FinnhubQuote(price.Value, timestamp.Value);
+            var quote = await finnhub.GetQuoteAsync(symbol, cancellationToken);
+            return new FinnhubQuote(quote.Price, quote.Timestamp.ToUnixTimeSeconds());
         }
         catch
         {
@@ -199,6 +226,8 @@ public sealed class AnalysisService(HttpClient httpClient, string? finnhubApiKey
 
     private async Task<IReadOnlyList<Candle>> GetCandlesAsync(string symbol, HorizonDefinition horizon, CancellationToken cancellationToken)
     {
+        if (useFinnhub) return await finnhub.GetCandlesAsync(symbol, horizon.CandleIntervalMinutes,
+            horizon.IsDaily ? 180 * 1440 : 1440, cancellationToken);
         var interval = horizon.IsDaily ? "1d" : "1m";
         var range = horizon.IsDaily ? "6mo" : "1d";
         using var chart = await GetJsonAsync($"/v8/finance/chart/{Uri.EscapeDataString(symbol)}?interval={interval}&range={range}", cancellationToken);
@@ -223,6 +252,7 @@ public sealed class AnalysisService(HttpClient httpClient, string? finnhubApiKey
 
     private async Task<NewsSentimentBatch> GetNewsAsync(string symbol, CancellationToken cancellationToken)
     {
+        if (useFinnhub) return await finnhub.GetNewsAsync(symbol, cancellationToken);
         using var search = await GetJsonAsync($"/v1/finance/search?q={Uri.EscapeDataString(symbol)}&quotesCount=0&newsCount=30", cancellationToken);
         var items = new List<TimestampedSentiment>();
         foreach (var article in search.RootElement.GetProperty("news").EnumerateArray())

@@ -72,6 +72,7 @@ data class MarketSnapshot(
     val candles: List<Candle>,
     val news: NewsSentimentBatch? = null,
     val newsWarning: String? = null,
+    val dataWarning: String? = null,
 )
 
 data class CandleSeries(
@@ -79,6 +80,7 @@ data class CandleSeries(
     val retrievedAt: Instant,
     val intervalMinutes: Int,
     val candles: List<Candle>,
+    val dataWarning: String? = null,
 )
 
 data class TimestampedSentiment(

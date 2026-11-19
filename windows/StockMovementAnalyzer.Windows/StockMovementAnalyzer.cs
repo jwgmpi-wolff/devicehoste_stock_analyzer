@@ -55,7 +55,8 @@ public sealed record MarketSnapshot(
     Quote? Quote,
     IReadOnlyList<Candle> Candles,
     NewsSentimentBatch? News = null,
-    string? NewsWarning = null);
+    string? NewsWarning = null,
+    string? DataWarning = null);
 public sealed record IndicatorValues(
     double? MomentumPercent,
     double? ShortMovingAverage,
@@ -100,7 +101,11 @@ public sealed class StockAnalyzerEngine(double positiveThreshold = 0.2, double n
         var age = latestTimestamp is null ? (long?)null : MinutesBetween(latestTimestamp.Value, now);
         var currentNews = CurrentNews(snapshot, horizon, now);
         var warnings = Validate(snapshot, horizon, now);
-        if (warnings.Count > 0) return Insufficient(snapshot, horizon, latestTimestamp, age, warnings, news: currentNews);
+        if (warnings.Count > 0)
+        {
+            if (snapshot.DataWarning is not null) warnings.Add(snapshot.DataWarning);
+            return Insufficient(snapshot, horizon, latestTimestamp, age, warnings, news: currentNews);
+        }
 
         var ordered = snapshot.Candles.OrderBy(candle => candle.Timestamp).ToList();
         var closes = ordered.Select(candle => candle.Close).ToList();
@@ -124,7 +129,9 @@ public sealed class StockAnalyzerEngine(double positiveThreshold = 0.2, double n
         };
         var availableWeight = signals.Where(signal => signal.Contribution is not null).Sum(signal => signal.Weight);
         if (availableWeight < 0.6)
-            return Insufficient(snapshot, horizon, latestTimestamp, age, ["Too few supported signals to calculate a prediction."], indicators, signals, currentNews);
+            return Insufficient(snapshot, horizon, latestTimestamp, age,
+                new[] { "Too few supported signals to calculate a prediction.", snapshot.DataWarning }
+                    .OfType<string>().ToList(), indicators, signals, currentNews);
 
         var score = signals.Sum(signal => signal.Contribution ?? 0.0) / availableWeight;
         var direction = score >= positiveThreshold ? Direction.Up : score <= negativeThreshold ? Direction.Down : Direction.Neutral;
@@ -142,6 +149,7 @@ public sealed class StockAnalyzerEngine(double positiveThreshold = 0.2, double n
             : " News sentiment was unavailable or stale and was excluded.";
         var reason = $"Probabilistic {scope} analysis from {signals.Count(signal => signal.Contribution is not null)} supported trend, momentum, volume, technical, and sourced news signals; weighted score {score:F3}. The {recommendation.ToString().ToLowerInvariant()} classification and projected range use validated recent price behavior, not a guaranteed target.{newsSummary} This is not financial advice.";
         var limitations = new List<string>();
+        if (snapshot.DataWarning is not null) limitations.Add(snapshot.DataWarning);
         if (indicators.RelativeVolume is null || indicators.Vwap is null) limitations.Add("Volume or VWAP was unavailable and was not used.");
         if (indicators.Rsi is null) limitations.Add("RSI was unavailable and was not used.");
         if (indicators.Macd is null) limitations.Add("MACD was unavailable and was not used.");

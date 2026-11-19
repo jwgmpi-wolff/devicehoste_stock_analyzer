@@ -24,6 +24,13 @@
             <Setter Property="Padding" Value="3,1"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
+        <Style x:Key="RefreshChangeCell" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{Binding RefreshChangeBrush}"/>
+            <Setter Property="Padding" Value="3,1"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="ToolTip" Value="Dollar price change since the previous refresh from the same provider. Requires two consecutive available prices."/>
+        </Style>
         <Style x:Key="OvernightCell" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{Binding OvernightBrush}"/>
             <Setter Property="Background" Value="{Binding OvernightFlashBrush}"/>
@@ -63,16 +70,19 @@
         </Grid>
         <Border Grid.Row="1" Background="White" BorderBrush="#D8DDD9" BorderThickness="1" Padding="12" CornerRadius="5" Margin="0,0,0,14">
             <Grid>
-                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <WrapPanel>
                     <TextBox Width="130" Text="{Binding NewSymbol, UpdateSourceTrigger=PropertyChanged}" ToolTip="Ticker symbol"/>
                     <Button Content="Add symbol" Click="AddSymbol_Click"/>
                     <Button Content="Import Fidelity" Click="ImportFidelity_Click"/>
                     <Button Content="Add Coinbase" Click="ImportCoinbase_Click"/>
-                    <ComboBox Width="115" ItemsSource="{Binding Horizons}" SelectedItem="{Binding SelectedHorizon}"/>
+                    <ComboBox Width="115" ItemsSource="{Binding AvailableHorizons}" SelectedItem="{Binding SelectedHorizon}"/>
                     <Button Content="Refresh all" Click="Refresh_Click"/>
                     <Button Content="Delete selected" Background="#9B3D35" Click="Delete_Click"/>
                     <Button Content="Clear" Background="#6A5250" Click="Clear_Click"/>
+                    <TextBlock Text="Market data:" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                    <ComboBox Width="140" ItemsSource="{Binding MarketDataProviders}" SelectedItem="{Binding MarketDataProvider}"
+                              ToolTip="Yahoo Finance (keyless), Finnhub, or Marketstack EOD. Marketstack uses daily horizons and manual refresh to protect quota."/>
                 </WrapPanel>
                 <WrapPanel Grid.Row="1" Margin="0,8,0,0">
                     <CheckBox Content="Use free local Ollama model" IsChecked="{Binding UseLocalModel}" VerticalAlignment="Center" Margin="6"/>
@@ -80,16 +90,38 @@
                     <Button Content="Find endpoints" Click="FindEndpoints_Click"/>
                     <ComboBox Width="210" IsEditable="True" Text="{Binding SelectedModel, UpdateSourceTrigger=PropertyChanged}" ItemsSource="{Binding ModelOptions}" ToolTip="Installed or example model"/>
                     <Button Content="Discover models" Click="DiscoverModels_Click"/>
-                    <TextBox Width="260" Text="{Binding FinnhubApiKey, UpdateSourceTrigger=PropertyChanged}" ToolTip="Optional Finnhub API key for quote fallback"/>
+                    <TextBox Width="260" Text="{Binding FinnhubApiKey, UpdateSourceTrigger=PropertyChanged}" ToolTip="Your Finnhub API key: required for the Finnhub market-data endpoint; optional Yahoo quote fallback"/>
+                    <TextBlock Text="Marketstack access key:" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                    <PasswordBox x:Name="MarketstackKeyInput" Width="230" Padding="8" Margin="4"
+                                 PasswordChanged="MarketstackKey_Changed" ToolTip="Key from marketstack.com/dashboard, not Finnhub"
+                                 AutomationProperties.Name="Marketstack access key"/>
                     <TextBlock Text="Models run locally; no API key or paid endpoint." VerticalAlignment="Center" Foreground="#52625E" Margin="10,0"/>
                 </WrapPanel>
-                <StackPanel Grid.Row="2" Margin="6,8,0,0">
-                    <TextBlock Foreground="#52625E" TextWrapping="Wrap"
-                               Text="Endpoint examples: http://127.0.0.1:11434 (same PC), http://localhost:11434, or http://[this-PC-LAN-IP]:11434 for Android on the same Wi-Fi. Click Find endpoints to auto-populate this machine's options."/>
-                    <TextBlock Foreground="#52625E" TextWrapping="Wrap" Margin="0,4,0,0"
-                               Text="Model options: choose any discovered installed model, or enter an example ID such as qwen3:4b, qwen3:8b, llama3.1:8b, mistral:7b, or phi4:latest after pulling it with Ollama. Entering gpt-5.3-codex maps to qwen3:8b for local execution."/>
-                    <TextBlock Foreground="#52625E" TextWrapping="Wrap" Margin="0,4,0,0"
-                               Text="Finnhub key is optional and only used as a quote fallback when Yahoo is missing current price/timestamp."/>
+                <StackPanel Grid.Row="2">
+                    <WrapPanel>
+                        <Button Content="Backfill history" Click="BackfillHistory_Click"/>
+                        <Button Content="Import history" Click="ImportHistory_Click"/>
+                        <Button Content="Export history" Click="ExportHistory_Click"/>
+                        <Button Content="Generate dataset" Click="GenerateDataset_Click"/>
+                        <Button Content="Fine-tune now" Click="FineTune_Click"/>
+                        <Button Content="{Binding AutoTrainerLabel}" Click="AutoTrainer_Click"/>
+                        <Button Content="Cancel training" Click="CancelTraining_Click"/>
+                        <Button Content="View logs" Click="ViewLogs_Click"/>
+                    </WrapPanel>
+                    <WrapPanel>
+                        <TextBlock Text="Training Python:" VerticalAlignment="Center"/>
+                        <TextBox Width="150" Text="{Binding TrainingPython, UpdateSourceTrigger=PropertyChanged}" ToolTip="Python executable, preferably the training virtual environment's python.exe"/>
+                        <TextBlock Text="Local HF base model:" VerticalAlignment="Center"/>
+                        <ComboBox x:Name="TrainingModelPicker" Width="330" ItemsSource="{Binding TrainingModelOptions}"
+                                  DisplayMemberPath="DisplayName" SelectedItem="{Binding SelectedTrainingModel, Mode=TwoWay}"
+                                  ToolTip="{Binding TrainingBaseModel}" AutomationProperties.Name="Available local training models"/>
+                        <Button Content="Browse models" Click="BrowseBaseModel_Click" IsEnabled="{Binding CanDiscoverTrainingModels}"/>
+                        <Button Content="Add model folder" Click="AddModelFolder_Click" IsEnabled="{Binding CanDiscoverTrainingModels}"/>
+                        <TextBlock Text="Schedule every (hours):" VerticalAlignment="Center"/>
+                        <TextBox Width="55" Text="{Binding TrainingIntervalHours, UpdateSourceTrigger=PropertyChanged}" ToolTip="Default 24. Disable and re-enable Auto trainer to apply changes."/>
+                    </WrapPanel>
+                </StackPanel>
+                <StackPanel Grid.Row="3" Margin="6,8,0,0">
                     <Expander Header="Provider API keys" Margin="0,8,0,0">
                         <StackPanel>
                             <WrapPanel>
@@ -118,6 +150,7 @@
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="Symbol" Binding="{Binding Symbol}" IsReadOnly="True" Width="75"/>
                     <DataGridTextColumn Header="Price" Binding="{Binding Price}" ElementStyle="{StaticResource PriceCell}" IsReadOnly="True" Width="88"/>
+                    <DataGridTextColumn Header="$$ change" Binding="{Binding RefreshChange}" ElementStyle="{StaticResource RefreshChangeCell}" IsReadOnly="True" Width="98"/>
                     <DataGridTextColumn Header="Last overnight" Binding="{Binding OvernightGrid}" ElementStyle="{StaticResource OvernightCell}" IsReadOnly="True" Width="180"/>
                     <DataGridTextColumn Header="Pre-market" Binding="{Binding PreMarketGrid}" ElementStyle="{StaticResource PreMarketCell}" IsReadOnly="True" Width="180"/>
                     <DataGridTextColumn Header="Last after-hours" Binding="{Binding AfterHoursGrid}" ElementStyle="{StaticResource AfterHoursCell}" IsReadOnly="True" Width="180"/>

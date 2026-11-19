@@ -122,6 +122,9 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
     var configureModel by remember { mutableStateOf(false) }
     var tableMode by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
+    val historyExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-ndjson")) { uri ->
+        if (uri != null) model.exportHistory(uri)
+    }
     val coinbaseCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val csv = uri?.let { selected ->
             runCatching {
@@ -162,7 +165,7 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
                 Text("Fresh timestamped trends and sourced news. Not financial advice.", color = Color(0xFF55555D))
                 Text("Time horizon", fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(Horizon.entries) { horizon ->
+                    items(Horizon.entries.filter { state.modelSettings.marketDataProvider != "Marketstack" || it.isDaily }) { horizon ->
                         FilterChip(
                             selected = state.horizon == horizon,
                             onClick = { model.setHorizon(horizon) },
@@ -192,14 +195,17 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (state.isRefreshing) "Refreshing live data" else "Live refresh", fontWeight = FontWeight.Bold)
+                        Text(if (state.isRefreshing) "Refreshing market data" else if (state.modelSettings.marketDataProvider == "Marketstack")
+                            "Manual end-of-day refresh" else "Live refresh", fontWeight = FontWeight.Bold)
                         Text(
-                            "Every 60 seconds · Last ${state.lastRefreshAt.formatTimeOnly()}",
+                            if (state.modelSettings.marketDataProvider == "Marketstack") "Manual refresh protects Marketstack quota; not live quotes."
+                            else "Every 60 seconds · Last ${state.lastRefreshAt.formatTimeOnly()}",
                             color = Color(0xFF66666D),
                             fontSize = 13.sp,
                         )
                     }
-                    Switch(checked = state.autoRefresh, onCheckedChange = model::setAutoRefresh)
+                    Switch(checked = state.autoRefresh, onCheckedChange = model::setAutoRefresh,
+                        enabled = state.modelSettings.marketDataProvider != "Marketstack")
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
@@ -222,6 +228,15 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
                     }
                 }
                 state.importStatus?.let { Text(it, color = Color(0xFF52625E), fontSize = 13.sp) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = model::backfillHistory, enabled = !state.historyBusy && state.rows.isNotEmpty()) {
+                        Text("Backfill history")
+                    }
+                    TextButton(onClick = { historyExportLauncher.launch("market-history.jsonl") }, enabled = !state.historyBusy) {
+                        Text("Export training history")
+                    }
+                }
+                state.historyStatus?.let { Text(it, color = Color(0xFF52625E), fontSize = 13.sp) }
             }
             Spacer(Modifier.height(12.dp))
             if (state.rows.isNotEmpty()) {
@@ -303,8 +318,8 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
             onDismiss = { configureModel = false },
             onFindEndpoints = { model.refreshEndpointOptions() },
             onDiscoverModels = { model.refreshModelOptions() },
-            onSave = { enabled, endpoint, modelName, finnhubApiKey, providerApiKeys ->
-                model.saveModelSettings(enabled, endpoint, modelName, finnhubApiKey, providerApiKeys).also { saved ->
+            onSave = { enabled, endpoint, modelName, finnhubApiKey, providerApiKeys, marketDataProvider, marketstackApiKey ->
+                model.saveModelSettings(enabled, endpoint, modelName, finnhubApiKey, providerApiKeys, marketDataProvider, marketstackApiKey).also { saved ->
                     if (saved) configureModel = false
                 }
             },
@@ -528,12 +543,14 @@ private fun ModelSettingsDialog(
     onDismiss: () -> Unit,
     onFindEndpoints: () -> Unit,
     onDiscoverModels: () -> Unit,
-    onSave: suspend (Boolean, String, String, String, List<ProviderApiKey>) -> Boolean,
+    onSave: suspend (Boolean, String, String, String, List<ProviderApiKey>, String, String) -> Boolean,
 ) {
     var enabled by remember { mutableStateOf(settings.enabled) }
     var endpoint by remember { mutableStateOf(settings.endpoint) }
     var model by remember { mutableStateOf(settings.model) }
     var finnhubApiKey by remember { mutableStateOf(settings.finnhubApiKey) }
+    var marketDataProvider by remember { mutableStateOf(settings.marketDataProvider) }
+    var marketstackApiKey by remember { mutableStateOf(settings.marketstackApiKey) }
     var providerApiKeys by remember { mutableStateOf(settings.providerApiKeys) }
     var providerName by remember { mutableStateOf("") }
     var providerKey by remember { mutableStateOf("") }
@@ -621,15 +638,33 @@ private fun ModelSettingsDialog(
                 status?.takeIf { it.isNotBlank() }?.let {
                     Text(it, fontSize = 13.sp, color = Color(0xFF52625E))
                 }
+                Text("Market-data endpoint", fontWeight = FontWeight.SemiBold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("Yahoo Finance", "Finnhub", "Marketstack")) { provider ->
+                        FilterChip(selected = marketDataProvider == provider, onClick = { marketDataProvider = provider },
+                            label = { Text(provider) })
+                    }
+                }
+                Text(when (marketDataProvider) {
+                    "Finnhub" -> "https://finnhub.io/api/v1"
+                    "Marketstack" -> "https://api.marketstack.com/v2"
+                    else -> "https://query1.finance.yahoo.com"
+                }, fontSize = 13.sp)
                 OutlinedTextField(
                     value = finnhubApiKey,
                     onValueChange = { finnhubApiKey = it },
-                    label = { Text("Finnhub API key (optional)") },
+                    label = { Text(if (marketDataProvider == "Finnhub") "Finnhub API key (required)" else "Finnhub API key") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("Finnhub requires your own key. Its quote API supplies regular quote data, but does not publish a separate overnight field.", fontSize = 13.sp)
+                Text("Finnhub supplies quotes, candles, news, and saved history, not AI models. Candle/news access depends on your plan. No separate overnight field is invented.", fontSize = 13.sp)
+                OutlinedTextField(
+                    value = marketstackApiKey, onValueChange = { marketstackApiKey = it },
+                    label = { Text(if (marketDataProvider == "Marketstack") "Marketstack access key (required)" else "Marketstack access key") },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Marketstack uses a different key from marketstack.com/dashboard. EOD mode supports 1/5/10-day horizons and manual refresh to protect quota; no news/events are collected.", fontSize = 13.sp)
                 Text("Provider API keys", fontWeight = FontWeight.SemiBold)
                 Text("Custom keys are saved only on this device. Adding a key does not connect a new data provider.", fontSize = 13.sp)
                 providerApiKeys.forEach { entry ->
@@ -658,6 +693,7 @@ private fun ModelSettingsDialog(
                     when {
                         providerName.isBlank() || providerKey.isBlank() -> providerError = "Enter a provider name and API key."
                         providerName.trim().equals("Finnhub", ignoreCase = true) -> providerError = "Use the Finnhub field above."
+                        providerName.trim().equals("Marketstack", ignoreCase = true) -> providerError = "Use the Marketstack access-key field above."
                         else -> {
                             val entry = ProviderApiKey(providerName.trim(), providerKey.trim())
                             providerApiKeys = providerApiKeys.filterNot { it.name.equals(entry.name, ignoreCase = true) } + entry
@@ -680,7 +716,7 @@ private fun ModelSettingsDialog(
                     saving = true
                     scope.launch {
                         try {
-                            invalid = !onSave(enabled, endpoint, model, finnhubApiKey, providerApiKeys)
+                            invalid = !onSave(enabled, endpoint, model, finnhubApiKey, providerApiKeys, marketDataProvider, marketstackApiKey)
                         } finally {
                             saving = false
                         }

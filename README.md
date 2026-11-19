@@ -18,6 +18,22 @@ Android may require approval to install apps from this download source. Debug AP
 - [Download the complete source ZIP](https://github.com/jwgmpi-wolff/devicehoste_stock_analyzer/archive/refs/heads/main.zip).
 <!-- project-downloads:end -->
 
+## Screenshots
+
+The Windows views below use isolated, illustrative sample data, not live quotes or model results. No real API keys, holdings, account information, or personal cache paths are included.
+
+### Dashboard
+
+The grid includes **$$ change** beside **Price**, showing the dollar difference between consecutive refreshes. History collection, dataset generation, local fine-tuning, model discovery, and the optional auto-trainer schedule are available above the grid. Detailed diagnostics stay behind **View logs**.
+
+![Windows dashboard with refresh dollar changes, local training controls, and an evidence pane](docs/screenshots/windows-dashboard.png)
+
+### Logs and diagnostics
+
+**View logs** shows provider-specific price-refresh outcomes, model-discovery details, training status, and connection guidance. It updates live without interrupting collection or training.
+
+![Windows Logs view with price-refresh outcomes, model-discovery details, and training status](docs/screenshots/windows-logs.png)
+
 ## Architecture
 
 - `app/`: Kotlin, Jetpack Compose, StateFlow/ViewModel, OkHttp, and Kotlin Serialization.
@@ -39,9 +55,27 @@ The app retrieves:
 
 Yahoo's public chart currently publishes regular, pre-market, and after-hours samples, but no distinct 20:00-04:00 ET overnight samples. The clients never relabel after-hours data as overnight data. They retain the last genuine overnight snapshot when a provider supplies one and retain the last Yahoo after-hours snapshot from five-day extended-session history. Both snapshots are stored locally and remain visible across refresh failures and app restarts until a newer value from the same session type replaces them.
 
-Quote and candle calls share a short in-memory response cache to avoid duplicate chart requests during one refresh. Responses are not persisted by the app. News is filtered to articles whose `relatedTickers` contains the requested symbol. Yahoo does not provide a sentiment score in this response, so the app labels its deterministic local headline score rather than attributing that score to Yahoo.
+Quote and candle calls share a short in-memory response cache to avoid duplicate chart requests during one refresh. Completed OHLCV candles and sourced news observations are now saved locally for training; quotes and model predictions are not training labels. News is filtered to articles whose `relatedTickers` contains the requested symbol. Yahoo does not provide a sentiment score in this response, so the app labels its deterministic local headline score rather than attributing that score to Yahoo.
 
 No setup is required beyond normal Android internet access. `local.properties` remains optional and may contain only Android SDK settings or non-secret analyzer thresholds.
+
+### Finnhub endpoint
+
+Both clients also support the direct Finnhub HTTPS market-data endpoint, `https://finnhub.io/api/v1`. On Windows choose **Market data > Finnhub**, enter your own Finnhub API key, then **Refresh all**. On Android choose **Settings > Market-data endpoint > Finnhub**, enter your key, and save. This choice is persisted separately from the Ollama model endpoint; Yahoo Finance remains the keyless default.
+
+Finnhub supplies `/quote`, `/stock/candle` (one-minute or daily OHLCV), and `/company-news`. Refreshes and historical backfill use the selected provider, and saved history retains Finnhub provenance. Requests authenticate with `X-Finnhub-Token`, not credentials in query strings; automatic redirects are disabled. The key stays in local settings, not training data, logs, or exports. Do not share settings files containing keys.
+
+Your Finnhub account must authorize the requested endpoints, exchange, history range, and rate. A working quote does **not** imply access to historical candles or company news. Authentication failures (401), access/plan denials (403), rate limits (429), no data, and malformed responses remain explicit. Missing candles prevent a directional prediction; missing news is disclosed and excluded. Selecting Finnhub does not silently substitute Yahoo prices. The stock endpoints do not map crypto tickers automatically and do not invent extended-session prices. Finnhub is a market-data source, **not an AI model or fine-tuning endpoint**.
+
+### Marketstack endpoint
+
+If prices are unavailable, check the selected **Market data** provider and **View logs > Latest price refresh**. Finnhub 401 means its own key was rejected; Marketstack 429 means quota/rate limits were reached. Keys are not interchangeable. Select **Yahoo Finance** for the keyless source when appropriate; the app does not silently change providers. Refresh status reports successful and unavailable prices separately, and all market-price requests finish before local-model reviews begin.
+
+Marketstack and Finnhub are separate services: their keys are not interchangeable. On Windows choose **Market data > Marketstack**, enter the access key from your Marketstack dashboard in the separate masked **Marketstack** field, and refresh. On Android select **Settings > Market-data endpoint > Marketstack**, enter its access key, and save. Dashboard email is not API authentication. Keys remain in local settings, not source or exports; do not share settings files.
+
+The adapter uses the official HTTPS `https://api.marketstack.com/v2/eod` endpoint with `access_key` authentication and redirects disabled. It supports **daily EOD prices and 1/5/10-day horizons only**, not live/intraday or extended-session quotes. Prices retain their source dates. Refresh is manual while Marketstack is selected; startup refresh and explicit backfill still consume requests. Each refresh fetches up to six months of daily candles in one request per symbol. Check your plan and remaining monthly quota before refreshing large watchlists.
+
+Incomplete OHLC records are excluded without filling missing prices. Partial coverage is shown in analysis/backfill warnings and preserved as `coverageWarning` in saved candles, then `coverageWarnings` in dataset metadata and manifests. Horizons use complete observed trading bars, not calendar days. Empty, malformed, unauthorized, plan-restricted, quota-limited, or incompletely paginated responses fail explicitly; no other provider is silently substituted. This adapter does not collect news/events; import independently sourced timestamped events for event-aware training. Marketstack is a market-data source, not a model-training endpoint.
 
 ## Free local AI models
 
@@ -56,6 +90,66 @@ ollama list
 
 The model is not bundled because model files are large, hardware-dependent third-party artifacts. Windows discovers all models currently returned by Ollama at `http://127.0.0.1:11434`. Android Settings accepts the Ollama URL and installed model name. To use a Windows-hosted model from Android, configure Ollama to listen on the trusted LAN interface, allow TCP 11434 only on a private network, and enter a URL such as `http://192.168.1.10:11434`. Never expose an unauthenticated Ollama endpoint to the public internet. Android permits cleartext traffic solely to support this user-configured local HTTP service; use a trusted LAN or local HTTPS reverse proxy.
 
+## History, datasets, and local fine-tuning
+
+Both clients automatically retain completed one-minute/daily candles and observed headline events during successful refreshes. **Backfill history** collects up to six months of daily candles from the selected provider for the watchlist plus currently available news where supported. It does not fabricate historical events. Collection runs while the app is open; this is not an unattended market-data service. Training/import/export use saved public market data only, never holdings, account numbers, API keys, or model-generated forecasts.
+
+- Windows stores history, schedules, datasets, adapters, and logs under `%LOCALAPPDATA%\StockMovementAnalyzer\training`, outside the replaceable install directory.
+- Android keeps history in private app storage. **Export training history** uses the system document picker; copy the JSONL to Windows and choose **Import history**. Android does not train a large language model on the phone.
+- **Export history** on Windows creates the same portable JSONL. Imports are validated before writing. Duplicate observations retain the already saved first observation; provider/interval series are not blended. Invalid records and collection failures are surfaced rather than replaced with synthetic values.
+- Saved history grows until you archive it. Stop the app before moving its history file. Dataset/training runs use an immutable snapshot, have unique output folders, and retain incomplete runs and logs for diagnosis. Remove specific old run folders when no longer needed.
+
+### Prepare a local trainer (Windows)
+
+Ollama serves inference but does not fine-tune weights. The separate Python trainer uses Hugging Face Transformers, PyTorch, and PEFT LoRA. Use Python 3.11+ and a small instruct/chat causal model compatible with these libraries and your available RAM/VRAM. CPU is supported but larger models generally need a suitable GPU. No model or paid service is bundled.
+
+```powershell
+py -3.11 -m venv .venv-training
+.\.venv-training\Scripts\python.exe -m pip install -r .\training\requirements.txt
+```
+
+Separately obtain a licensed base model in Hugging Face format (configuration, tokenizer/chat template, and safetensors weights). An Ollama tag such as `qwen3:4b` or a GGUF file is **not** a trainable Transformers model directory. In Windows, set **Training Python** to the full virtual-environment Python executable, then select **Local HF base model** from the dropdown.
+
+Training models are discovered automatically at startup. **Browse models** rescans and opens the dropdown, listing locally complete candidate models with names, paths, and cached snapshot revisions. Discovery checks the standard Hugging Face cache, `HF_HUB_CACHE`, `HUGGINGFACE_HUB_CACHE`, `TRANSFORMERS_CACHE`, `HF_HOME\hub`, `XDG_CACHE_HOME\huggingface\hub`, user/Documents model folders, app-local model folders, project-local `training\models`/`models`, and saved custom search locations. **Add model folder** adds a single model directory or a directory containing multiple models; these search roots persist across restarts. It does not recursively scan every drive.
+
+Incomplete downloads, missing shards/tokenizers/chat templates, adapter-only folders, known non-causal architectures, inaccessible locations, and directory links are skipped with coverage warnings. Choose **View logs** for full discovery details, current activity, history/training outcomes, and endpoint/model guidance. These diagnostics are no longer displayed inline on the main screen. The Logs window updates live, supports copying diagnostic text, and can be closed and reopened without interrupting training. Discovery validates required files and declared architecture, not GPU capacity or full Transformers compatibility; loading/training errors remain visible in run logs. It never downloads a model. Training uses offline loading with remote model code and pickle weight loading disabled.
+
+### Generate and run on demand
+
+1. Refresh/backfill a watchlist, or import external history.
+2. Select the prediction horizon. **Generate dataset** produces chronological `train.jsonl`, `validation.jsonl`, `test.jsonl`, and a provenance/integrity manifest from saved history without loading a model.
+3. **Fine-tune now** generates a new dataset and runs local LoRA training for one epoch. **Cancel training** terminates only this job's Python process tree. Normal market refresh remains available.
+4. Inspect the run's manifest, stdout/stderr logs, adapter files, and `training-result.json`. Baseline/after-training validation loss and held-out test loss are recorded. Loss alone is not predictive accuracy, causal attribution, or proof of trading benefit.
+
+**Auto trainer: OFF/ON** enables/disables scheduled local fine-tuning, defaulting to off. Set **Schedule every (hours)** (default 24), then enable it and confirm resource usage. The schedule captures the Python executable, base model, current horizon, and interval. Disable/re-enable to apply configuration changes. The next run and latest outcome are shown and saved across restarts. A missed run executes on the next timer tick after reopening the app. Jobs never overlap; completion, failure, or cancellation schedules the next attempt after the configured interval, not a tight retry loop. Dataset-only generation does not postpone training. Runs occur **only while Windows is open**, not through Windows Task Scheduler or a background service.
+
+The adapter is not automatically substituted for the current model. Review results first, then merge/convert/import it using tools supported by that exact architecture and your Ollama version. Select the explicitly imported model using **Discover models**. Existing inference validation and technical fallback remain authoritative; local reviews now also receive saved completed price history. Never assume a fine-tuned model improves predictions without a proper out-of-sample evaluation.
+
+Equivalent manual commands (choose fresh output directories for each run):
+
+```powershell
+$python = '.\.venv-training\Scripts\python.exe'
+$history = Join-Path $env:LOCALAPPDATA 'StockMovementAnalyzer\training\history.jsonl'
+& $python .\training\market_training.py build --history $history --output .\training\runs\example-dataset --interval 1440 --horizon 1
+& $python .\training\market_training.py train --dataset .\training\runs\example-dataset --base-model .\training\models\my-local-model --output .\training\runs\example-adapter
+& $python -m unittest discover -s .\training -p 'test_*.py' -v
+# Optional execution test: creates a tiny synthetic model locally, trains it, and deletes its temporary files.
+$env:TEST_LOCAL_TRAINING = '1'
+& $python -m unittest discover -s .\training -p 'test_*.py' -v
+Remove-Item Env:\TEST_LOCAL_TRAINING
+```
+
+### Dataset contract and limitations
+
+The trainer uses 12 past completed bars by default, sourced events available at the prediction cutoff, and realized future OHLC prices as supervised targets. Horizons are measured in trading bars (1/5/10 daily bars or 10-60 one-minute bars), not calendar days. Inputs never contain future bars or future/late-discovered events. News availability is its first recorded retrieval, not merely its publication time; recent news cannot retroactively populate historical examples. Historical candle availability assumes bar end; provider revisions, corporate actions, and survivorship are not corrected.
+
+Splits use global chronological 70%/15%/15% cutoff timestamps, purging training/validation targets that cross the following split. At least 20 training examples and nonempty validation/test sets are required; insufficient history fails explicitly. Intraday examples crossing missing bars or overnight gaps are excluded. Target recommendations use realized close return (BUY >= +0.2%, SELL <= -0.2%, otherwise HOLD); ranges use future observed lows/highs and must meet existing inference range bounds. The manifest records counts, skipped/purged examples, source scope, collection dates, limitations, and SHA-256 integrity hashes. Each example includes evidence hashes. Event association does not establish that news caused price movement.
+
+External sources may provide the same UTF-8 JSONL schema (one public market observation per line). Only import data you are permitted to retain and use for model training. All records require `schemaVersion: 1`, `kind`, uppercase `symbol`, `provider`, and timezone-qualified `timestamp`, `availableAt`, `collectedAt`, with observation <= availability <= collection <= now.
+
+- `candle`: `intervalMinutes` (1 or 1440), positive numeric `open`, `high`, `low`, `close`, and optional nonnegative integer `volume`. Availability must be at least one full interval after the candle timestamp.
+- `event`: nonempty `headline`, `source`, and optional public HTTPS `url` without credentials/query strings. Use actual historical availability, not a guessed publication-time availability. Do not import private/customer data, credentials, or article bodies.
+
 ## Run Windows
 
 Use the matching installer under `releases/`, or build the native client:
@@ -63,6 +157,8 @@ Use the matching installer under `releases/`, or build the native client:
 ```powershell
 dotnet build .\windows\StockMovementAnalyzer.Windows\StockMovementAnalyzer.Windows.csproj -c Release
 ```
+
+The Windows grid's **$$ change** column shows the dollar price difference from the immediately preceding refresh: green for increases, red for decreases, and neutral `$0.00` for no change, rounded to cents. It is not the day's change or a holding's gain/loss. A first quote, missing/failed refresh, restart, or change of price provider requires a new baseline before a difference is shown.
 
 The self-contained setup installs under the current user's local application directory, creates Start Menu and desktop shortcuts, and needs no administrator access or separately installed .NET runtime. Watchlist, holdings, Ollama endpoint, and selected model are persisted separately under local application data. Updating replaces program binaries only; it does not delete settings. The Windows grid refreshes every 60 seconds, supports the same 10-60 minute and 1/5/10-day horizons as Android, uses the same color palette, and opens a complete evidence pane when a row is selected.
 
@@ -74,7 +170,7 @@ Run the repository deployment workflow after every application change:
 .\scripts\deploy-all.ps1
 ```
 
-It runs the complete Android unit suite, Windows parity/current-evidence/update-persistence verification, builds the Android APK, publishes self-contained ARM64 and x64 Windows executables, refreshes all files under `releases/`, installs Windows for the current architecture, updates Android in place, and relaunches Windows. The Android package ID, signing identity, DataStore file, and `watchlist_json` key remain stable, so `installDebug` preserves the device watchlist and holdings. Windows settings remain at `%LOCALAPPDATA%\StockMovementAnalyzer\settings.json`, outside the replaceable program directory, and are saved atomically with a backup.
+It requires Python 3.11 and runs the complete Android unit suite, Windows parity/current-evidence/update-persistence verification, and dependency-free dataset tests. It builds the Android APK, publishes self-contained ARM64 and x64 Windows executables, refreshes all files under `releases/`, installs Windows for the current architecture, updates Android in place, and relaunches Windows. The Android package ID, signing identity, DataStore file, and `watchlist_json` key remain stable, so `installDebug` preserves the device watchlist and holdings. Windows settings remain at `%LOCALAPPDATA%\StockMovementAnalyzer\settings.json`, outside the replaceable program directory, and are saved atomically with a backup.
 
 ## Optional proxy adapter
 

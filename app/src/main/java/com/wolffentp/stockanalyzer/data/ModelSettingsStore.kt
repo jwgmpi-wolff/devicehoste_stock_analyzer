@@ -20,6 +20,8 @@ data class ModelSettings(
     val model: String = "qwen3:4b",
     val finnhubApiKey: String = "",
     val providerApiKeys: List<ProviderApiKey> = emptyList(),
+    val marketDataProvider: String = "Yahoo Finance",
+    val marketstackApiKey: String = "",
 )
 
 interface ModelSettingsStore {
@@ -35,6 +37,8 @@ class DataStoreModelSettingsStore(private val context: Context) : ModelSettingsS
             model = preferences[MODEL] ?: "qwen3:4b",
             finnhubApiKey = preferences[FINNHUB_API_KEY].orEmpty(),
             providerApiKeys = Json.decodeFromString<List<ProviderApiKey>>(preferences[PROVIDER_API_KEYS] ?: "[]"),
+            marketDataProvider = preferences[MARKET_DATA_PROVIDER]?.takeIf { it in listOf("Finnhub", "Marketstack") } ?: "Yahoo Finance",
+            marketstackApiKey = preferences[MARKETSTACK_API_KEY].orEmpty(),
         )
     }
 
@@ -45,6 +49,8 @@ class DataStoreModelSettingsStore(private val context: Context) : ModelSettingsS
             preferences[MODEL] = settings.model.trim()
             preferences[FINNHUB_API_KEY] = settings.finnhubApiKey.trim()
             preferences[PROVIDER_API_KEYS] = Json.encodeToString(settings.providerApiKeys)
+            preferences[MARKET_DATA_PROVIDER] = settings.marketDataProvider
+            preferences[MARKETSTACK_API_KEY] = settings.marketstackApiKey.trim()
         }
     }
 
@@ -54,6 +60,8 @@ class DataStoreModelSettingsStore(private val context: Context) : ModelSettingsS
         val MODEL = stringPreferencesKey("ollama_model")
         val FINNHUB_API_KEY = stringPreferencesKey("finnhub_api_key")
         val PROVIDER_API_KEYS = stringPreferencesKey("provider_api_keys")
+        val MARKET_DATA_PROVIDER = stringPreferencesKey("market_data_provider")
+        val MARKETSTACK_API_KEY = stringPreferencesKey("marketstack_api_key")
     }
 }
 

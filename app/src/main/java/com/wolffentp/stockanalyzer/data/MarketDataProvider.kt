@@ -12,6 +12,8 @@ interface MarketDataProvider {
 }
 
 sealed class MarketDataException(message: String, cause: Throwable? = null) : Exception(message, cause) {
+    class MarketstackAccess(message: String) : MarketDataException(message)
+    class FinnhubAccess(message: String) : MarketDataException(message)
     class MissingConfiguration : MarketDataException("Market data proxy is not configured.")
     class NoInternet : MarketDataException("No internet connectivity.")
     class RateLimited : MarketDataException("Market data provider rate limit exceeded.")

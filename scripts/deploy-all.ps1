@@ -19,6 +19,9 @@ try {
     & dotnet run --project .\windows\StockMovementAnalyzer.Verification\StockMovementAnalyzer.Verification.csproj -c Release
     if ($LASTEXITCODE -ne 0) { throw "Windows parity verification failed." }
 
+    & py -3.11 -m unittest discover -s .\training -p 'test_*.py' -v
+    if ($LASTEXITCODE -ne 0) { throw "Training dataset verification failed. Python 3.11 is required." }
+
     foreach ($runtime in 'win-arm64', 'win-x64') {
         $publishPath = ".\windows\StockMovementAnalyzer.Windows\publish\$runtime"
         & dotnet publish .\windows\StockMovementAnalyzer.Windows\StockMovementAnalyzer.Windows.csproj `
@@ -35,7 +38,9 @@ try {
 
     Copy-Item .\app\build\outputs\apk\debug\app-debug.apk "$releaseDir\StockMovementAnalyzer-debug.apk" -Force
 
-    Get-Process -Name 'StockMovementAnalyzer.Windows' -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process -Name 'StockMovementAnalyzer.Windows' -ErrorAction SilentlyContinue | ForEach-Object {
+        Stop-Process -Id $_.Id -Force
+    }
     $currentArchitecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
     $setupPath = Resolve-Path "$releaseDir\StockMovementAnalyzer-Setup-$currentArchitecture.exe"
     $setupProcess = Start-Process $setupPath -ArgumentList '/install', '/silent' -PassThru -Wait

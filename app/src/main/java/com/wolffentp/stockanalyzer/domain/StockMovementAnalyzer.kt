@@ -17,7 +17,8 @@ class StockMovementAnalyzer(
         val age = latestTimestamp?.let { Duration.between(it, now).toMinutes() }
         val currentNews = currentNews(snapshot, horizon, now)
         val warnings = validator.validate(snapshot, horizon, now)
-        if (warnings.isNotEmpty()) return insufficient(snapshot, horizon, latestTimestamp, age, warnings, news = currentNews)
+        if (warnings.isNotEmpty()) return insufficient(snapshot, horizon, latestTimestamp, age,
+            warnings + listOfNotNull(snapshot.dataWarning), news = currentNews)
 
         val ordered = snapshot.candles.sortedBy { it.timestamp }
         val closes = ordered.map { it.close }
@@ -42,7 +43,8 @@ class StockMovementAnalyzer(
         )
         val availableWeight = signals.filter { it.contribution != null }.sumOf { it.weight }
         if (availableWeight < 0.6) {
-            return insufficient(snapshot, horizon, latestTimestamp, age, listOf("Too few supported signals to calculate a prediction."), indicators, signals, currentNews)
+            return insufficient(snapshot, horizon, latestTimestamp, age,
+                listOfNotNull("Too few supported signals to calculate a prediction.", snapshot.dataWarning), indicators, signals, currentNews)
         }
         val score = signals.sumOf { it.contribution ?: 0.0 } / availableWeight
         val direction = when {
@@ -62,6 +64,7 @@ class StockMovementAnalyzer(
         val newsSummary = if (indicators.sentimentAverage != null) " Fresh timestamped news sentiment was included." else " News sentiment was unavailable or stale and was excluded."
         val reason = "Probabilistic $scope analysis from ${signals.count { it.contribution != null }} supported trend, momentum, volume, technical, and sourced news signals; weighted score ${"%.3f".format(score)}. The ${recommendation.name.lowercase()} classification and projected range use validated recent price behavior, not a guaranteed target.$newsSummary This is not financial advice."
         val limitations = buildList {
+            snapshot.dataWarning?.let { add(it) }
             if (indicators.relativeVolume == null || indicators.vwap == null) add("Volume or VWAP was unavailable and was not used.")
             if (indicators.rsi == null) add("RSI was unavailable and was not used.")
             if (indicators.macd == null) add("MACD was unavailable and was not used.")

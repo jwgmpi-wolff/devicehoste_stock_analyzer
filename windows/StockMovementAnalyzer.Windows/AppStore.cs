@@ -19,6 +19,8 @@ public sealed record ProviderApiKey(string Name, string ApiKey);
 public sealed record AppSettings(string OllamaEndpoint, string? Model, bool UseLocalModel, string FinnhubApiKey, List<SavedRow> Rows)
 {
     public List<ProviderApiKey> ProviderApiKeys { get; init; } = [];
+    public string MarketDataProvider { get; init; } = "Yahoo Finance";
+    public string MarketstackApiKey { get; init; } = "";
 }
 
 public sealed class AppStore
@@ -56,7 +58,7 @@ public sealed class AppStore
             var model = ReadString(root, "Model");
             var useLocalModel = root.TryGetProperty("UseLocalModel", out var enabled) && enabled.ValueKind is JsonValueKind.True or JsonValueKind.False
                 ? enabled.GetBoolean() : true;
-            var finnhubApiKey = ReadString(root, "FinnhubApiKey") ?? "d9k5sapr01qkjjrs460gd9k5sapr01qkjjrs4610";
+            var finnhubApiKey = ReadString(root, "FinnhubApiKey") ?? "";
             var rows = new List<SavedRow>();
             if (root.TryGetProperty("Rows", out var storedRows) && storedRows.ValueKind == JsonValueKind.Array)
             {
@@ -80,7 +82,12 @@ public sealed class AppStore
             var providerApiKeys = root.TryGetProperty("ProviderApiKeys", out var storedKeys)
                 ? storedKeys.Deserialize<List<ProviderApiKey>>() ?? []
                 : [];
-            return new AppSettings(endpoint, model, useLocalModel, finnhubApiKey.Trim(), rows) { ProviderApiKeys = providerApiKeys };
+            return new AppSettings(endpoint, model, useLocalModel, finnhubApiKey.Trim(), rows)
+            {
+                ProviderApiKeys = providerApiKeys,
+                MarketDataProvider = ReadString(root, "MarketDataProvider") is "Finnhub" or "Marketstack" ? ReadString(root, "MarketDataProvider")! : "Yahoo Finance",
+                MarketstackApiKey = ReadString(root, "MarketstackApiKey")?.Trim() ?? "",
+            };
         }
         catch { return null; }
     }
@@ -94,6 +101,6 @@ public sealed class AppStore
     private static double? ReadDouble(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) ? number : null;
 
-    private static AppSettings Defaults() => new("http://127.0.0.1:11434", null, true, "d9k5sapr01qkjjrs460gd9k5sapr01qkjjrs4610",
+    private static AppSettings Defaults() => new("http://127.0.0.1:11434", null, true, "",
         [new("MSFT", null, null), new("AAPL", null, null), new("NVDA", null, null)]);
 }

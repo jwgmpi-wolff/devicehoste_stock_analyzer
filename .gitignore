@@ -14,3 +14,8 @@ proxy/node_modules/
 **/obj/
 windows/**/publish/
 windows/**/Payload/
+__pycache__/
+*.pyc
+.venv*/
+training/runs/
+training/models/

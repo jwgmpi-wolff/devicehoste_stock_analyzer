@@ -15,31 +15,38 @@ namespace StockMovementAnalyzer.Windows;
 
 public partial class MainWindow : Window, INotifyPropertyChanged
 {
-    private readonly HttpClient httpClient = new() { Timeout = TimeSpan.FromSeconds(45) };
+    private readonly HttpClient httpClient = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(45) };
     private readonly AppStore store = new();
     private readonly CancellationTokenSource lifetime = new();
     private readonly DispatcherTimer refreshTimer = new() { Interval = TimeSpan.FromSeconds(60) };
     private bool isRefreshing;
     private string status = "Ready";
+    private string refreshDetails = "No price refresh has completed yet.";
     private string newSymbol = "";
     private HorizonDefinition selectedHorizon = HorizonDefinition.All[0];
     private string ollamaEndpoint = "http://127.0.0.1:11434";
     private string? selectedModel;
-    private string finnhubApiKey = "d9k5sapr01qkjjrs460gd9k5sapr01qkjjrs4610";
+    private string finnhubApiKey = "";
+    private string marketDataProvider = "Yahoo Finance";
+    private string marketstackApiKey = "";
     private bool useLocalModel = true;
     private StockRow? selectedRow;
     private ProviderApiKey? selectedProviderKey;
+    private LogsWindow? logsWindow;
 
     public MainWindow(string? fidelityImportPath = null, string? coinbaseImportPath = null)
     {
         InitializeComponent();
         DataContext = this;
+        InitializeTraining();
         PopulateEndpointOptions();
         PopulateModelOptions([]);
         var settings = store.Load();
         OllamaEndpoint = settings.OllamaEndpoint;
         SelectedModel = settings.Model;
         FinnhubApiKey = settings.FinnhubApiKey;
+        MarketstackApiKey = settings.MarketstackApiKey;
+        MarketDataProvider = settings.MarketDataProvider;
         UseLocalModel = settings.UseLocalModel;
         foreach (var key in settings.ProviderApiKeys) ProviderApiKeys.Add(key);
         foreach (var row in settings.Rows)
@@ -64,11 +71,27 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             await RefreshAsync();
             refreshTimer.Start();
         };
-        refreshTimer.Tick += async (_, _) => await RefreshAsync();
+        refreshTimer.Tick += async (_, _) => { if (MarketDataProvider != "Marketstack") await RefreshAsync(); };
         Closing += (_, _) => { refreshTimer.Stop(); lifetime.Cancel(); Save(); httpClient.Dispose(); };
     }
 
     public ObservableCollection<StockRow> Rows { get; } = [];
+
+    private void ViewLogs_Click(object sender, RoutedEventArgs e)
+    {
+        if (logsWindow is null)
+        {
+            logsWindow = new LogsWindow { Owner = this, DataContext = this };
+            logsWindow.Closed += (_, _) => logsWindow = null;
+            logsWindow.Show();
+        }
+        else
+        {
+            if (logsWindow.WindowState == WindowState.Minimized) logsWindow.WindowState = WindowState.Normal;
+            logsWindow.Activate();
+        }
+    }
+
     public ObservableCollection<ProviderApiKey> ProviderApiKeys { get; } = [];
     public ProviderApiKey? SelectedProviderKey
     {
@@ -84,12 +107,37 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     public ObservableCollection<string> EndpointOptions { get; } = [];
     public ObservableCollection<string> ModelOptions { get; } = [];
     public IReadOnlyList<HorizonDefinition> Horizons { get; } = HorizonDefinition.All;
+    public IReadOnlyList<string> MarketDataProviders { get; } = ["Yahoo Finance", "Finnhub", "Marketstack"];
+    public IReadOnlyList<HorizonDefinition> AvailableHorizons => MarketDataProvider == "Marketstack"
+        ? Horizons.Where(horizon => horizon.IsDaily).ToList() : Horizons;
+    public string MarketDataProvider
+    {
+        get => marketDataProvider;
+        set
+        {
+            Set(ref marketDataProvider, value);
+            if (value == "Marketstack" && !SelectedHorizon.IsDaily)
+                SelectedHorizon = Horizons.First(horizon => horizon.IsDaily);
+            PropertyChanged?.Invoke(this, new(nameof(AvailableHorizons)));
+        }
+    }
     public string Status { get => status; set => Set(ref status, value); }
+    public string RefreshDetails { get => refreshDetails; set => Set(ref refreshDetails, value); }
     public string NewSymbol { get => newSymbol; set => Set(ref newSymbol, value); }
-    public HorizonDefinition SelectedHorizon { get => selectedHorizon; set => Set(ref selectedHorizon, value); }
+    public HorizonDefinition SelectedHorizon { get => selectedHorizon; set { if (value is not null) Set(ref selectedHorizon, value); } }
     public string OllamaEndpoint { get => ollamaEndpoint; set => Set(ref ollamaEndpoint, value); }
     public string? SelectedModel { get => selectedModel; set => Set(ref selectedModel, value); }
     public string FinnhubApiKey { get => finnhubApiKey; set => Set(ref finnhubApiKey, value); }
+    public string MarketstackApiKey
+    {
+        get => marketstackApiKey;
+        set
+        {
+            Set(ref marketstackApiKey, value);
+            if (MarketstackKeyInput.Password != value) MarketstackKeyInput.Password = value;
+        }
+    }
+    private void MarketstackKey_Changed(object sender, RoutedEventArgs e) => MarketstackApiKey = MarketstackKeyInput.Password;
     public bool UseLocalModel { get => useLocalModel; set => Set(ref useLocalModel, value); }
     public StockRow? SelectedRow { get => selectedRow; set => Set(ref selectedRow, value); }
 
@@ -99,6 +147,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         var key = ProviderKeyInput.Password.Trim();
         if (name.Length == 0 || key.Length == 0) { Status = "Enter a provider name and API key."; return; }
         if (name.Equals("Finnhub", StringComparison.OrdinalIgnoreCase)) { Status = "Use the Finnhub field above."; return; }
+        if (name.Equals("Marketstack", StringComparison.OrdinalIgnoreCase)) { Status = "Use the dedicated Marketstack access-key field."; return; }
         var updated = ProviderApiKeys.Where(item => !item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
         updated.Add(new ProviderApiKey(name, key));
         PersistProviderKeys(updated);
@@ -289,42 +338,91 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (isRefreshing) return;
         isRefreshing = true;
-        Status = "Refreshing live evidence";
+        var provider = MarketDataProvider;
+        var horizon = SelectedHorizon;
+        Status = provider == "Marketstack" ? "Refreshing end-of-day evidence (not live quotes)" : "Refreshing live evidence";
         try
         {
-            var analyzer = new AnalysisService(httpClient, FinnhubApiKey);
-            var ollama = new OllamaClient(httpClient);
-            foreach (var row in Rows)
+            var analyzer = CreateAnalysisService(provider);
+            var ollama = new OllamaClient(httpClient, history: history);
+            var available = 0;
+            var errors = new List<string>();
+            var reviews = new List<(StockRow Row, AnalysisResult Analysis)>();
+            var selectedReviewModel = SelectedModel;
+            var reviewModel = UseLocalModel && !string.IsNullOrWhiteSpace(selectedReviewModel)
+                ? NormalizeRequestedModel(selectedReviewModel) : null;
+            var reviewEndpoint = OllamaEndpoint;
+            foreach (var row in Rows.ToList())
             {
                 try
                 {
-                    var analysis = await analyzer.AnalyzeAsync(row.Symbol, SelectedHorizon, lifetime.Token);
+                    var analysis = await analyzer.AnalyzeAsync(row.Symbol, horizon, lifetime.Token);
                     row.ApplyTechnical(analysis);
+                    if (analysis.Quote is { Price: > 0 } quote && double.IsFinite(quote.Price))
+                        available++;
+                    else
+                        errors.Add($"{row.Symbol}: no usable price. {string.Join(" ", analysis.Warnings)}");
                     if (analysis.Recommendation == Recommendation.Unavailable)
                     {
                         row.ApplyModelError("No local-model review was requested because current validated analysis was unavailable.");
                     }
-                    else if (UseLocalModel && !string.IsNullOrWhiteSpace(SelectedModel))
+                    else if (reviewModel is not null)
                     {
-                        var normalizedModel = NormalizeRequestedModel(SelectedModel);
-                        if (!string.Equals(normalizedModel, SelectedModel, StringComparison.OrdinalIgnoreCase))
-                        {
-                            SelectedModel = normalizedModel;
-                        }
-                        try { row.ApplyModel(await ollama.ReviewAsync(OllamaEndpoint, normalizedModel, analysis, lifetime.Token), normalizedModel); }
-                        catch (Exception error) { row.ApplyModelError($"{error.Message} Technical result retained."); }
+                        row.ApplyModelError("Local-model review pending; market prices are loading first.");
+                        reviews.Add((row, analysis));
                     }
                     else row.ApplyModelError(UseLocalModel ? "No installed model selected. Technical result retained." : "Local model review off.");
                 }
-                catch (Exception error) { row.ApplyDataError($"Live validation failed: {error.Message}"); }
+                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { return; }
+                catch (Exception error)
+                {
+                    var message = RedactRefreshError(error.Message,
+                        ProviderApiKeys.Select(key => key.ApiKey).Append(FinnhubApiKey).Append(MarketstackApiKey));
+                    row.ApplyDataError($"Live validation failed: {message}");
+                    errors.Add($"{row.Symbol}: {message}");
+                }
             }
-            Status = $"Updated {DateTime.Now:t}; next live refresh in 60 seconds";
+            var summary = DescribePriceRefresh(provider, available, errors.Count);
+            RefreshDetails = $"{provider}; collected {DateTimeOffset.Now:g}\n{summary}\n" +
+                (errors.Count == 0 ? "No price-request failures." : string.Join("\n", errors));
+            Status = summary;
             Save();
+            if (reviews.Count > 0 && reviewModel is not null)
+            {
+                if (SelectedModel == selectedReviewModel) SelectedModel = reviewModel;
+                Status = summary + " Local-model review running.";
+                foreach (var (row, analysis) in reviews)
+                {
+                    try { row.ApplyModel(await ollama.ReviewAsync(reviewEndpoint, reviewModel, analysis, lifetime.Token), reviewModel); }
+                    catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { return; }
+                    catch (Exception error) { row.ApplyModelError($"{error.Message} Technical result retained."); }
+                }
+                Status = summary;
+            }
         }
         finally { isRefreshing = false; }
     }
 
+    public static string DescribePriceRefresh(string provider, int available, int failed) =>
+        (available, failed) switch
+        {
+            (0, 0) => "No symbols to refresh.",
+            (0, _) => $"{provider}: no prices loaded; {failed} failed. View logs.",
+            (_, > 0) => $"{provider}: {available} prices available; {failed} unavailable. View logs.",
+            _ => $"{provider}: {available} prices available.",
+        };
+
+    public static string RedactRefreshError(string message, IEnumerable<string> keys)
+    {
+        message = Regex.Replace(message, @"https?://\S+", "[URL redacted]", RegexOptions.IgnoreCase);
+        foreach (var key in keys.Where(key => !string.IsNullOrWhiteSpace(key)))
+            message = message.Replace(key.Trim(), "[redacted]", StringComparison.Ordinal);
+        return message;
+    }
+
     private void Save() => store.Save(CurrentSettings());
+    private AnalysisService CreateAnalysisService(string provider) => new(httpClient, FinnhubApiKey, history,
+        useFinnhub: provider == "Finnhub", useMarketstack: provider == "Marketstack", marketstackApiKey: MarketstackApiKey);
 
     private AppSettings CurrentSettings() => new(OllamaEndpoint, SelectedModel, UseLocalModel, FinnhubApiKey.Trim(),
         Rows.Select(row => new SavedRow(
@@ -337,7 +435,8 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             row.LastAfterHoursPrice,
             row.LastAfterHoursChange,
             row.LastAfterHoursPercent,
-            row.HoldingSource)).ToList()) { ProviderApiKeys = ProviderApiKeys.ToList() };
+            row.HoldingSource)).ToList())
+        { ProviderApiKeys = ProviderApiKeys.ToList(), MarketDataProvider = MarketDataProvider, MarketstackApiKey = MarketstackApiKey };
 
     private static string NormalizeRequestedModel(string model)
     {
@@ -374,12 +473,17 @@ public sealed class StockRow(
     private Brush technicalBrush = DirectionBrushes.Neutral, overnightBrush = DirectionBrushes.Neutral, preMarketBrush = DirectionBrushes.Neutral, modelBrush = DirectionBrushes.Neutral;
     private Brush priceFlashBrush = DirectionBrushes.Transparent, overnightFlashBrush = DirectionBrushes.Transparent, preMarketFlashBrush = DirectionBrushes.Transparent, afterHoursFlashBrush = DirectionBrushes.Transparent;
     private double? currentPrice, previousPrice, previousOvernightPrice, previousPreMarketPrice, previousAfterHoursPrice;
+    private string refreshChange = "Unavailable";
+    private Brush refreshChangeBrush = DirectionBrushes.Neutral;
+    private string? previousPriceProvider;
     private SessionValues? lastOvernight = RestoreSession(savedOvernightPrice, savedOvernightChange, savedOvernightPercent);
     private SessionValues? lastAfterHours = RestoreSession(savedAfterHoursPrice, savedAfterHoursChange, savedAfterHoursPercent);
     private decimal? quantity = quantity, averageCost = averageCost;
     private string? holdingSource = holdingSource;
     public string Symbol { get; } = symbol;
     public string Price { get => price; private set => Set(ref price, value); }
+    public string RefreshChange { get => refreshChange; private set => Set(ref refreshChange, value); }
+    public Brush RefreshChangeBrush { get => refreshChangeBrush; private set => Set(ref refreshChangeBrush, value); }
     public string ExtendedSession { get => extendedSession; private set => Set(ref extendedSession, value); }
     public string OvernightGrid { get => overnightGrid; private set => Set(ref overnightGrid, value); }
     public string PreMarketGrid { get => preMarketGrid; private set => Set(ref preMarketGrid, value); }
@@ -420,6 +524,15 @@ public sealed class StockRow(
 
     public void ApplyTechnical(AnalysisResult value)
     {
+        decimal? change = value.Quote is { } quote && previousPrice is double previousQuotePrice &&
+                          previousPriceProvider == quote.Provider &&
+                          quote.Price > 0 && quote.Price < (double)decimal.MaxValue &&
+                          previousQuotePrice > 0 && previousQuotePrice < (double)decimal.MaxValue
+            ? decimal.Round((decimal)quote.Price - (decimal)previousQuotePrice, 2, MidpointRounding.AwayFromZero)
+            : null;
+        RefreshChange = change?.ToString("+$#,##0.00;-$#,##0.00;$0.00") ?? "Unavailable";
+        RefreshChangeBrush = DirectionBrushes.ForSessionChange((double?)change);
+        previousPriceProvider = value.Quote?.Provider;
         var overnight = RetainSession(value.Quote, value.Quote?.OvernightPrice, value.Quote?.OvernightChange, value.Quote?.OvernightChangePercent, ref lastOvernight);
         var afterHours = RetainSession(value.Quote, value.Quote?.AfterHoursPrice, value.Quote?.AfterHoursChange, value.Quote?.AfterHoursChangePercent, ref lastAfterHours);
         UpdateFlash(value.Quote?.Price, ref previousPrice, brush => PriceFlashBrush = brush);
@@ -466,6 +579,8 @@ public sealed class StockRow(
     public void ApplyDataError(string message)
     {
         ResetFlashes();
+        RefreshChange = "Unavailable";
+        RefreshChangeBrush = DirectionBrushes.Neutral;
         Price = ExtendedSession = PreMarketGrid = Technical = TechnicalRange = Confidence = "Unavailable";
         currentPrice = null;
         UpdateHoldingMetrics();
@@ -531,6 +646,7 @@ public sealed class StockRow(
 
     private void ResetFlashes()
     {
+        previousPriceProvider = null;
         previousPrice = previousOvernightPrice = previousPreMarketPrice = previousAfterHoursPrice = null;
         PriceFlashBrush = OvernightFlashBrush = PreMarketFlashBrush = AfterHoursFlashBrush = DirectionBrushes.Transparent;
     }

@@ -10,4 +10,7 @@
     <Version>1.7.0</Version>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\training\market_training.py" LogicalName="market_training.py" />
+  </ItemGroup>
 </Project>
