@@ -64,8 +64,53 @@ Require(stale.Direction == Direction.NeutralInsufficientData && stale.Recommenda
 var offHoursNow = DateTimeOffset.Parse("2026-08-12T01:30:00Z");
 var offHoursLatest = offHoursNow.AddHours(-4);
 var offHours = engine.Analyze(Snapshot(offHoursLatest, index => 100.0 + index), horizon, offHoursNow);
-Require(offHours.Direction is not Direction.NeutralInsufficientData && offHours.Recommendation is not Recommendation.Unavailable,
-    "Off-hours intraday analysis should use recent session data instead of failing closed.");
+Require(offHours.Direction == Direction.NeutralInsufficientData && offHours.Recommendation == Recommendation.Unavailable,
+    "Off-hours intraday analysis must not treat a four-hour-old session as live.");
+
+foreach (var text in new[] { "2026-08-12T02:00:00Z", "2026-08-12T06:00:00Z", "2026-08-12T12:00:00Z",
+    "2026-08-15T16:00:00Z", "2026-08-17T00:30:00Z", "2026-03-08T07:30:00Z", "2026-11-01T06:30:00Z" })
+{
+    var at = DateTimeOffset.Parse(text);
+    foreach (var age in new[] { -30, 60, 900, 901, 960, 14_400 })
+    {
+        var result = engine.Analyze(Snapshot(at.AddSeconds(-age), index => 100.0 + index), horizon, at);
+        Require((result.Recommendation == Recommendation.Unavailable) == (age < 0 || age > 900),
+            $"Freshness must remain exactly 15 minutes at {text}, age seconds={age}, including weekends and DST changes.");
+    }
+}
+var gapSource = Snapshot(now.AddMinutes(-1), index => 100.0 + index);
+var gapped = gapSource with
+{
+    Candles = gapSource.Candles.Select((candle, index) => index < 25 ? candle with { Timestamp = candle.Timestamp.AddHours(-1) } : candle).ToList(),
+};
+var blockedGap = engine.Analyze(gapped, horizon, now);
+Require(blockedGap.Recommendation == Recommendation.Unavailable && blockedGap.Warnings.Any(warning => warning.Contains("continuous")),
+    "A gap inside the selected intraday horizon must block prediction.");
+var recoveredGap = engine.Analyze(gapSource with
+{
+    Candles = gapSource.Candles.Select(candle => candle with { Timestamp = candle.Timestamp.AddHours(-2), Close = 1.0 })
+        .Concat(gapSource.Candles).ToList(),
+}, horizon, now);
+Require(recoveredGap.Indicators == rising.Indicators && recoveredGap.ProjectedPriceRange == rising.ProjectedPriceRange &&
+        recoveredGap.Warnings.Any(warning => warning.Contains("Earlier intraday bars")),
+    "Enough continuous new bars must recover without old bars influencing indicators or ranges.");
+var afterHoursAt = DateTimeOffset.Parse("2026-08-11T20:05:00Z");
+var sessionVolume = engine.Analyze(Snapshot(afterHoursAt.AddMinutes(-1), index => 100.0 + index), horizon, afterHoursAt);
+Require(sessionVolume.Recommendation != Recommendation.Unavailable && sessionVolume.Indicators?.RelativeVolume is null &&
+        sessionVolume.Warnings.Any(warning => warning.Contains("liquidity and spreads are unmeasured")),
+    "Regular-session volume must not become an after-hours volume baseline.");
+var midnightAt = DateTimeOffset.Parse("2026-08-12T04:15:00Z");
+Require(engine.Analyze(Snapshot(midnightAt.AddMinutes(-1), index => 100.0 + index), horizon, midnightAt).Indicators?.RelativeVolume is not null &&
+        MarketHoursPolicy.TimeWindow(midnightAt) == "Overnight" &&
+        MarketHoursPolicy.TimeWindow(DateTimeOffset.Parse("2026-12-01T09:00:00Z")) == "Pre-market",
+    "Overnight volume must remain continuous across midnight with DST-aware ET windows.");
+var staleOvernightQuote = engine.Analyze(gapSource with
+{
+    Quote = gapSource.Quote! with { Timestamp = now.AddHours(-1), OvernightPrice = 150.0 },
+}, horizon, now);
+Require(staleOvernightQuote.Recommendation == Recommendation.Unavailable &&
+        staleOvernightQuote.Warnings.Any(warning => warning.Contains("Latest quote is stale")),
+    "Retained overnight snapshots cannot rescue a stale quote.");
 
 var newsSnapshot = Snapshot(now.AddMinutes(-1), index => 100.0 + index) with
 {
@@ -270,6 +315,7 @@ try
     TrainingModelDiscoveryVerification.Run(temporaryRoot);
     await FinnhubVerification.RunAsync(temporaryRoot);
     await MarketstackVerification.RunAsync(temporaryRoot);
+    await ExtendedHoursVerification.RunAsync();
     var historyPath = Path.Combine(temporaryRoot, "history.jsonl");
     var historyStore = new MarketHistoryStore(historyPath);
     var historySnapshot = Snapshot(now, index => 100 + index);

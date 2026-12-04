@@ -5,12 +5,12 @@ import com.wolffentp.stockanalyzer.domain.Candle
 import com.wolffentp.stockanalyzer.domain.CandleSeries
 import com.wolffentp.stockanalyzer.domain.NewsSentimentBatch
 import com.wolffentp.stockanalyzer.domain.MarketSession
+import com.wolffentp.stockanalyzer.domain.MarketHoursPolicy
 import com.wolffentp.stockanalyzer.domain.Quote
 import com.wolffentp.stockanalyzer.domain.TimestampedSentiment
 import java.io.IOException
 import java.net.URLEncoder
 import java.time.Duration
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -42,6 +42,12 @@ class YahooFinanceMarketDataProvider(
             ?: throw MarketDataException.InvalidResponse("current price was unavailable")
         val timestamp = result.meta.regularMarketTime ?: summary?.regularMarketTime
             ?: throw MarketDataException.InvalidResponse("quote timestamp was unavailable")
+        val closes = result.indicators.quote.firstOrNull()?.close.orEmpty()
+        val latestSample = result.timestamp.mapIndexedNotNull { index, value ->
+            val close = closes.getOrNull(index)?.takeIf { it.isFinite() && it > 0.0 } ?: return@mapIndexedNotNull null
+            val instant = Instant.ofEpochSecond(value)
+            if (instant.isAfter(observedAt)) null else instant to close
+        }.maxByOrNull { it.first }?.takeIf { it.first.isAfter(Instant.ofEpochSecond(timestamp)) }
         val extended = runCatching { extendedSession(symbol, observedAt) }.getOrNull()
         val session = marketSession(observedAt)
         val preMarketChange = result.meta.preMarketChange
@@ -76,8 +82,8 @@ class YahooFinanceMarketDataProvider(
             ?: overnightChange?.let { if (price != 0.0) (it / price) * 100.0 else null }
         return Quote(
             symbol = symbol,
-            price = price,
-            timestamp = Instant.ofEpochSecond(timestamp),
+            price = latestSample?.second ?: price,
+            timestamp = latestSample?.first ?: Instant.ofEpochSecond(timestamp),
             provider = PROVIDER,
             marketSession = session,
             overnightPrice = overnightPrice,
@@ -142,7 +148,7 @@ class YahooFinanceMarketDataProvider(
         return cacheMutex.withLock {
             val now = clock()
             chartCache[key]?.takeIf { Duration.between(it.retrievedAt, now).seconds in 0..10 }?.result
-                ?: request<YahooChartResponse>("/v8/finance/chart/${encode(symbol)}?interval=$interval&range=$range")
+                ?: request<YahooChartResponse>("/v8/finance/chart/${encode(symbol)}?interval=$interval&range=$range${if (interval == "1m") "&includePrePost=true" else ""}")
                     .chart.result?.firstOrNull()
                     ?.also { chartCache[key] = CachedChart(now, it) }
                 ?: throw MarketDataException.UnsupportedSymbol()
@@ -196,7 +202,7 @@ class YahooFinanceMarketDataProvider(
             .filter { (instant, _) ->
                 val time = instant.atZone(NEW_YORK).toLocalTime()
                 val minute = time.hour * 60 + time.minute
-                minute >= AFTER_HOURS_CLOSE_MINUTE || minute < OVERNIGHT_CLOSE_MINUTE
+                minute >= OVERNIGHT_OPEN_MINUTE || minute < OVERNIGHT_CLOSE_MINUTE
             }
             .maxByOrNull { it.first }
         val overnight = sessionSample(latestOvernightPrice()) { instant ->
@@ -264,20 +270,7 @@ class YahooFinanceMarketDataProvider(
 
     private fun encode(value: String): String = URLEncoder.encode(value.trim().uppercase(), Charsets.UTF_8.name())
 
-    internal fun marketSession(now: Instant): MarketSession {
-        val dateTime = now.atZone(NEW_YORK)
-        val minute = dateTime.hour * 60 + dateTime.minute
-        if (dateTime.dayOfWeek == DayOfWeek.SATURDAY ||
-            dateTime.dayOfWeek == DayOfWeek.SUNDAY && minute < AFTER_HOURS_CLOSE_MINUTE ||
-            dateTime.dayOfWeek == DayOfWeek.FRIDAY && minute >= AFTER_HOURS_CLOSE_MINUTE
-        ) return MarketSession.CLOSED
-        return when {
-            minute < OVERNIGHT_CLOSE_MINUTE || minute >= AFTER_HOURS_CLOSE_MINUTE -> MarketSession.OVERNIGHT
-            minute < REGULAR_MARKET_OPEN_MINUTE -> MarketSession.PRE_MARKET
-            minute < REGULAR_MARKET_CLOSE_MINUTE -> MarketSession.REGULAR
-            else -> MarketSession.AFTER_HOURS
-        }
-    }
+    internal fun marketSession(now: Instant): MarketSession = MarketHoursPolicy.sessionAt(now)
 
     private fun isCurrentOvernightSample(sample: Instant, observedAt: Instant): Boolean {
         if (marketSession(observedAt) != MarketSession.OVERNIGHT) return false
@@ -312,6 +305,7 @@ class YahooFinanceMarketDataProvider(
         const val REGULAR_MARKET_OPEN_MINUTE = 9 * 60 + 30
         const val REGULAR_MARKET_CLOSE_MINUTE = 16 * 60
         const val AFTER_HOURS_CLOSE_MINUTE = 20 * 60
+        const val OVERNIGHT_OPEN_MINUTE = 21 * 60
         const val OVERNIGHT_CLOSE_MINUTE = 4 * 60
         val NEW_YORK: ZoneId = ZoneId.of("America/New_York")
     }

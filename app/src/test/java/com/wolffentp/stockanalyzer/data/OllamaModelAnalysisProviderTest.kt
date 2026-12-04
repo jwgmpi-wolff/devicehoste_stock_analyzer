@@ -57,6 +57,9 @@ class OllamaModelAnalysisProviderTest {
             assertTrue(body.contains("2026-08-11T14:50:00Z"))
             assertFalse(body.contains("Stale headline"))
             assertFalse(body.contains("Future headline"))
+            assertTrue(body.contains("maintenance break 5-6 PM"))
+            assertTrue(body.contains("possibilities, not observed evidence"))
+            assertTrue(body.contains("Institutional execution"))
         }
     }
 
@@ -66,6 +69,19 @@ class OllamaModelAnalysisProviderTest {
             runBlocking {
                 provider().analyze(result().copy(recommendation = Recommendation.UNAVAILABLE), settings())
             }
+        }
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun rejectsStaleOvernightAnalysisBeforeCallingModel() {
+        val at = Instant.parse("2026-08-12T06:00:00Z")
+        val stale = result().copy(
+            lastDataTimestamp = at.minusSeconds(16 * 60),
+            quote = result().quote!!.copy(timestamp = at),
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { OllamaModelAnalysisProvider(clock = { at }).analyze(stale, settings()) }
         }
         assertEquals(0, server.requestCount)
     }

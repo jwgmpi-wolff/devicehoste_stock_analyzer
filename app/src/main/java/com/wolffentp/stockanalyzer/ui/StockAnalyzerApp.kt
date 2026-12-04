@@ -76,6 +76,7 @@ import com.wolffentp.stockanalyzer.domain.AnalysisResult
 import com.wolffentp.stockanalyzer.domain.Direction
 import com.wolffentp.stockanalyzer.domain.Horizon
 import com.wolffentp.stockanalyzer.domain.MarketSession
+import com.wolffentp.stockanalyzer.domain.MarketHoursPolicy
 import com.wolffentp.stockanalyzer.domain.Recommendation
 import com.wolffentp.stockanalyzer.data.ModelSettings
 import com.wolffentp.stockanalyzer.data.ProviderApiKey
@@ -120,6 +121,7 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
     var deleteSymbol by remember { mutableStateOf<String?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var configureModel by remember { mutableStateOf(false) }
+    var showTradingHours by rememberSaveable { mutableStateOf(false) }
     var tableMode by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val historyExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-ndjson")) { uri ->
@@ -162,7 +164,7 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Probabilistic analysis", style = MaterialTheme.typography.headlineLarge, fontSize = 30.sp)
-                Text("Fresh timestamped trends and sourced news. Not financial advice.", color = Color(0xFF55555D))
+                Text("Fresh evidence at any hour. Planned 23/5 sessions; no invented overnight data.", color = Color(0xFF55555D))
                 Text("Time horizon", fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(Horizon.entries.filter { state.modelSettings.marketDataProvider != "Marketstack" || it.isDaily }) { horizon ->
@@ -218,6 +220,7 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
                         onClick = { tableMode = true },
                         label = { Text("Table") },
                     )
+                    TextButton(onClick = { showTradingHours = true }) { Text("23/5 hours & risks") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { fidelityCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain")) }) {
@@ -307,6 +310,22 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
             confirmLabel = "Clear all",
             onConfirm = { model.clearWatchlist(); confirmClear = false },
             onDismiss = { confirmClear = false },
+        )
+    }
+    if (showTradingHours) {
+        AlertDialog(
+            onDismissRequest = { showTradingHours = false },
+            title = { Text("Extended-hours analysis") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text(MarketHoursPolicy.SCHEDULE)
+                    Spacer(Modifier.height(12.dp))
+                    Text(MarketHoursPolicy.BEHAVIORAL_CONTEXT)
+                    Spacer(Modifier.height(12.dp))
+                    Text("Intraday quotes and candles must be no more than 15 minutes old at every hour. Missing bars and maintenance breaks are not bridged. This app does not execute trades. Not financial advice.")
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTradingHours = false }) { Text("Close") } },
         )
     }
     if (configureModel) {

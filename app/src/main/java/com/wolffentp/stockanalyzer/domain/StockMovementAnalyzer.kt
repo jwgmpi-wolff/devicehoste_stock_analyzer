@@ -20,17 +20,18 @@ class StockMovementAnalyzer(
         if (warnings.isNotEmpty()) return insufficient(snapshot, horizon, latestTimestamp, age,
             warnings + listOfNotNull(snapshot.dataWarning), news = currentNews)
 
-        val ordered = snapshot.candles.sortedBy { it.timestamp }
+        val ordered = MarketHoursPolicy.analysisCandles(snapshot.candles, horizon)
+        val volumeCandles = MarketHoursPolicy.volumeCandles(ordered, horizon)
         val closes = ordered.map { it.close }
         val horizonPeriods = horizon.periods
         val indicators = IndicatorValues(
             momentumPercent = Indicators.momentumPercent(closes, horizonPeriods),
             shortMovingAverage = Indicators.simpleMovingAverage(closes, 5),
             longMovingAverage = Indicators.simpleMovingAverage(closes, 12),
-            relativeVolume = Indicators.relativeVolume(ordered.map { it.volume }, 10),
+            relativeVolume = Indicators.relativeVolume(volumeCandles.map { it.volume }, 10),
             rsi = Indicators.rsi(closes),
             macd = Indicators.macd(closes),
-            vwap = Indicators.vwap(ordered.takeLast(20)),
+            vwap = Indicators.vwap(volumeCandles.takeLast(20)),
             sentimentAverage = currentNews?.items?.takeIf { it.isNotEmpty() }?.map { it.score.coerceIn(-1.0, 1.0) }?.average(),
         )
         val signals = listOf(
@@ -64,10 +65,13 @@ class StockMovementAnalyzer(
         val newsSummary = if (indicators.sentimentAverage != null) " Fresh timestamped news sentiment was included." else " News sentiment was unavailable or stale and was excluded."
         val reason = "Probabilistic $scope analysis from ${signals.count { it.contribution != null }} supported trend, momentum, volume, technical, and sourced news signals; weighted score ${"%.3f".format(score)}. The ${recommendation.name.lowercase()} classification and projected range use validated recent price behavior, not a guaranteed target.$newsSummary This is not financial advice."
         val limitations = buildList {
+            addAll(MarketHoursPolicy.context(horizon, latestTimestamp))
+            if (ordered.size < snapshot.candles.size) add("Earlier intraday bars before the latest data gap or session break were excluded from all indicators and the projected range.")
             snapshot.dataWarning?.let { add(it) }
             if (indicators.relativeVolume == null || indicators.vwap == null) add("Volume or VWAP was unavailable and was not used.")
             if (indicators.rsi == null) add("RSI was unavailable and was not used.")
             if (indicators.macd == null) add("MACD was unavailable and was not used.")
+            if (indicators.relativeVolume != null && indicators.relativeVolume < 0.5) add("Latest volume is below half the preceding ten-bar average in this time window; bid-ask spread and execution liquidity are unknown.")
             if (indicators.sentimentAverage == null) add(snapshot.newsWarning ?: "Fresh timestamped sentiment was unavailable and was not used.")
         }
         return AnalysisResult(snapshot.symbol, horizon, direction, confidence, snapshot.provider, latestTimestamp, snapshot.retrievedAt, age, snapshot.intervalMinutes, snapshot.quote, indicators, signals, recommendation, projectedPriceRange, limitations, reason, currentNews)
@@ -123,5 +127,5 @@ class StockMovementAnalyzer(
     }
 
     private fun insufficient(snapshot: MarketSnapshot, horizon: Horizon, timestamp: Instant?, age: Long?, warnings: List<String>, indicators: IndicatorValues? = null, signals: List<SignalContribution> = emptyList(), news: NewsSentimentBatch? = null) =
-        AnalysisResult(snapshot.symbol, horizon, Direction.NEUTRAL_INSUFFICIENT_DATA, 0, snapshot.provider.ifBlank { "Unknown" }, timestamp, snapshot.retrievedAt, age, snapshot.intervalMinutes, snapshot.quote, indicators, signals, Recommendation.UNAVAILABLE, null, warnings, "Insufficient live data. ${warnings.joinToString(" ")} No directional prediction was generated.", news)
+        AnalysisResult(snapshot.symbol, horizon, Direction.NEUTRAL_INSUFFICIENT_DATA, 0, snapshot.provider.ifBlank { "Unknown" }, timestamp, snapshot.retrievedAt, age, snapshot.intervalMinutes, snapshot.quote, indicators, signals, Recommendation.UNAVAILABLE, null, warnings + MarketHoursPolicy.context(horizon, timestamp), "Insufficient live data. ${warnings.joinToString(" ")} No directional prediction was generated.", news)
 }

@@ -63,7 +63,7 @@ public sealed class AnalysisService(HttpClient httpClient, string? finnhubApiKey
     private async Task<Quote> GetQuoteAsync(string symbol, CancellationToken cancellationToken)
     {
         if (useFinnhub) return await finnhub.GetQuoteAsync(symbol, cancellationToken);
-        using var chart = await GetJsonAsync($"/v8/finance/chart/{Uri.EscapeDataString(symbol)}?interval=1m&range=1d", cancellationToken);
+        using var chart = await GetJsonAsync($"/v8/finance/chart/{Uri.EscapeDataString(symbol)}?interval=1m&range=1d&includePrePost=true", cancellationToken);
         JsonDocument? quoteSummary = null;
         try { quoteSummary = await GetJsonAsync($"/v7/finance/quote?symbols={Uri.EscapeDataString(symbol)}", cancellationToken); }
         catch { quoteSummary = null; }
@@ -123,7 +123,20 @@ public sealed class AnalysisService(HttpClient httpClient, string? finnhubApiKey
             afterHoursChange,
             afterHoursChangePercent);
         quoteSummary?.Dispose();
-        return quote;
+        var timestamps = result.GetProperty("timestamp").EnumerateArray().Select(value => value.GetInt64()).ToList();
+        var closes = result.GetProperty("indicators").GetProperty("quote")[0].GetProperty("close").EnumerateArray().Select(NullableDouble).ToList();
+        return LatestObservedQuote(quote, timestamps.Select((timestamp, index) =>
+            new SessionSample(DateTimeOffset.FromUnixTimeSeconds(timestamp), ElementAt(closes, index))).ToList(), DateTimeOffset.UtcNow);
+    }
+
+    internal static Quote LatestObservedQuote(Quote regular, IReadOnlyList<SessionSample> samples, DateTimeOffset observedAt)
+    {
+        var latest = samples.Where(sample => sample.Price is double price && double.IsFinite(price) && price > 0 &&
+                sample.Timestamp <= observedAt && sample.Timestamp > regular.Timestamp)
+            .MaxBy(sample => sample.Timestamp);
+        return latest?.Price is double latestPrice
+            ? regular with { Price = latestPrice, Timestamp = latest.Timestamp }
+            : regular;
     }
 
     private async Task<ExtendedSessionPrices> GetExtendedSessionAsync(string symbol, CancellationToken cancellationToken)
@@ -163,7 +176,7 @@ public sealed class AnalysisService(HttpClient httpClient, string? finnhubApiKey
                 {
                     var time = TimeZoneInfo.ConvertTime(sample.Timestamp, EasternTime).TimeOfDay;
                     var minute = time.Hours * 60 + time.Minutes;
-                    return minute >= 20 * 60 || minute < 4 * 60;
+                    return minute >= 21 * 60 || minute < 4 * 60;
                 })
                 .MaxBy(sample => sample.Timestamp);
         double? RegularClose(DateTime date) => observedSamples
@@ -230,7 +243,7 @@ public sealed class AnalysisService(HttpClient httpClient, string? finnhubApiKey
             horizon.IsDaily ? 180 * 1440 : 1440, cancellationToken);
         var interval = horizon.IsDaily ? "1d" : "1m";
         var range = horizon.IsDaily ? "6mo" : "1d";
-        using var chart = await GetJsonAsync($"/v8/finance/chart/{Uri.EscapeDataString(symbol)}?interval={interval}&range={range}", cancellationToken);
+        using var chart = await GetJsonAsync($"/v8/finance/chart/{Uri.EscapeDataString(symbol)}?interval={interval}&range={range}{(horizon.IsDaily ? "" : "&includePrePost=true")}", cancellationToken);
         var result = GetChartResult(chart);
         var timestamps = result.GetProperty("timestamp").EnumerateArray().Select(value => value.GetInt64()).ToList();
         var values = result.GetProperty("indicators").GetProperty("quote")[0];

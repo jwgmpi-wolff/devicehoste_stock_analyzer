@@ -56,11 +56,11 @@ class OllamaModelAnalysisProvider(
         val promptTime = clock()
         val freshnessMinutes = MarketHoursPolicy.effectiveFreshnessMinutes(result.horizon, promptTime)
         val latestTimestamp = result.lastDataTimestamp ?: error("Validated market timestamp unavailable")
-        require(Duration.between(latestTimestamp, promptTime).toMinutes() in 0..freshnessMinutes) {
+        require(!latestTimestamp.isAfter(promptTime) && Duration.between(latestTimestamp, promptTime) <= Duration.ofMinutes(freshnessMinutes)) {
             "Validated analysis is no longer current"
         }
         val quote = result.quote ?: error("Validated quote unavailable")
-        require(Duration.between(quote.timestamp, promptTime).toMinutes() in 0..freshnessMinutes) {
+        require(!quote.timestamp.isAfter(promptTime) && Duration.between(quote.timestamp, promptTime) <= Duration.ofMinutes(freshnessMinutes)) {
             "Validated quote is no longer current"
         }
         val signals = result.signals.filter { it.contribution != null }.joinToString("\n") { signal ->
@@ -85,6 +85,12 @@ class OllamaModelAnalysisProvider(
             Technical baseline: ${result.recommendation}
             Technical projected range: ${result.projectedPriceRange?.low} to ${result.projectedPriceRange?.high}
             Confidence: ${result.confidence}%
+            Planned session schedule:
+            ${MarketHoursPolicy.SCHEDULE}
+            Market behavior scenarios (possibilities, not observed evidence or reasons to change direction):
+            ${MarketHoursPolicy.BEHAVIORAL_CONTEXT}
+            Analysis limitations (do not infer spreads, investor flows, or reduced opening gaps):
+            ${result.warnings.joinToString("\n")}
             Signals:
             $signals
             Recent sourced headlines:

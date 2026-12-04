@@ -88,12 +88,6 @@ public sealed record AnalysisResult(
 
 public sealed class StockAnalyzerEngine(double positiveThreshold = 0.2, double negativeThreshold = -0.2)
 {
-    private static readonly TimeZoneInfo EasternTime = TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time");
-    private const int OpenMinutes = 9 * 60 + 30;
-    private const int CloseMinutes = 16 * 60;
-    private const long OffHoursIntradayFreshness = 18L * 60L;
-    private const long WeekendIntradayFreshness = 72L * 60L;
-
     public AnalysisResult Analyze(MarketSnapshot snapshot, HorizonDefinition horizon, DateTimeOffset? currentTime = null)
     {
         var now = currentTime ?? DateTimeOffset.UtcNow;
@@ -107,16 +101,17 @@ public sealed class StockAnalyzerEngine(double positiveThreshold = 0.2, double n
             return Insufficient(snapshot, horizon, latestTimestamp, age, warnings, news: currentNews);
         }
 
-        var ordered = snapshot.Candles.OrderBy(candle => candle.Timestamp).ToList();
+        var ordered = MarketHoursPolicy.AnalysisCandles(snapshot.Candles, horizon);
+        var volumeCandles = MarketHoursPolicy.VolumeCandles(ordered, horizon);
         var closes = ordered.Select(candle => candle.Close).ToList();
         var indicators = new IndicatorValues(
             MomentumPercent(closes, horizon.Periods),
             SimpleMovingAverage(closes, 5),
             SimpleMovingAverage(closes, 12),
-            RelativeVolume(ordered.Select(candle => candle.Volume).ToList(), 10),
+            RelativeVolume(volumeCandles.Select(candle => candle.Volume).ToList(), 10),
             Rsi(closes),
             Macd(closes),
-            Vwap(ordered.TakeLast(20).ToList()),
+            Vwap(volumeCandles.TakeLast(20).ToList()),
             currentNews?.Items.Count > 0 ? currentNews.Items.Average(item => Math.Clamp(item.Score, -1.0, 1.0)) : null);
         var signals = new List<SignalContribution>
         {
@@ -148,11 +143,13 @@ public sealed class StockAnalyzerEngine(double positiveThreshold = 0.2, double n
             ? " Fresh timestamped news sentiment was included."
             : " News sentiment was unavailable or stale and was excluded.";
         var reason = $"Probabilistic {scope} analysis from {signals.Count(signal => signal.Contribution is not null)} supported trend, momentum, volume, technical, and sourced news signals; weighted score {score:F3}. The {recommendation.ToString().ToLowerInvariant()} classification and projected range use validated recent price behavior, not a guaranteed target.{newsSummary} This is not financial advice.";
-        var limitations = new List<string>();
+        var limitations = MarketHoursPolicy.Context(horizon, latestTimestamp).ToList();
+        if (ordered.Count < snapshot.Candles.Count) limitations.Add("Earlier intraday bars before the latest data gap or session break were excluded from all indicators and the projected range.");
         if (snapshot.DataWarning is not null) limitations.Add(snapshot.DataWarning);
         if (indicators.RelativeVolume is null || indicators.Vwap is null) limitations.Add("Volume or VWAP was unavailable and was not used.");
         if (indicators.Rsi is null) limitations.Add("RSI was unavailable and was not used.");
         if (indicators.Macd is null) limitations.Add("MACD was unavailable and was not used.");
+        if (indicators.RelativeVolume is < 0.5) limitations.Add("Latest volume is below half the preceding ten-bar average in this time window; bid-ask spread and execution liquidity are unknown.");
         if (indicators.SentimentAverage is null) limitations.Add(snapshot.NewsWarning ?? "Fresh timestamped sentiment was unavailable and was not used.");
         return new AnalysisResult(snapshot.Symbol, horizon, direction, confidence, snapshot.Provider, latestTimestamp, snapshot.RetrievedAt,
             age, snapshot.IntervalMinutes, snapshot.Quote, indicators, signals, recommendation, projectedRange, limitations, reason, currentNews);
@@ -176,15 +173,17 @@ public sealed class StockAnalyzerEngine(double positiveThreshold = 0.2, double n
         }
         var age = MinutesBetween(latest.Timestamp, now);
         var freshnessMinutes = EffectiveFreshnessMinutes(horizon, now);
-        if (age < 0) warnings.Add("Source timestamp is in the future.");
-        if (age > freshnessMinutes) warnings.Add($"Market data is stale ({age} minutes old).");
+        if (latest.Timestamp > now) warnings.Add("Source timestamp is in the future.");
+        if (now - latest.Timestamp > TimeSpan.FromMinutes(freshnessMinutes)) warnings.Add($"Market data is stale ({age} minutes old).");
         if (snapshot.IntervalMinutes != horizon.CandleIntervalMinutes) warnings.Add($"Candle interval does not match the {horizon.Label} horizon.");
         if (snapshot.Candles.Count < horizon.Periods + 1) warnings.Add($"Insufficient candles for the {horizon.Label} horizon.");
+        else if (MarketHoursPolicy.AnalysisCandles(snapshot.Candles, horizon).Count < horizon.Periods + 1)
+            warnings.Add($"Insufficient continuous candles for the {horizon.Label} horizon after a data gap or session break. No missing bars were filled.");
         if (snapshot.Quote is not null)
         {
             var quoteAge = MinutesBetween(snapshot.Quote.Timestamp, now);
-            if (quoteAge < 0) warnings.Add("Quote timestamp is in the future.");
-            if (quoteAge > freshnessMinutes) warnings.Add($"Latest quote is stale ({quoteAge} minutes old).");
+            if (snapshot.Quote.Timestamp > now) warnings.Add("Quote timestamp is in the future.");
+            if (now - snapshot.Quote.Timestamp > TimeSpan.FromMinutes(freshnessMinutes)) warnings.Add($"Latest quote is stale ({quoteAge} minutes old).");
             if (snapshot.Quote.Provider != snapshot.Provider) warnings.Add("Quote provider does not match candle provider.");
             if (snapshot.Quote.Price <= 0.0) warnings.Add("Provider returned an invalid quote price.");
         }
@@ -283,18 +282,14 @@ public sealed class StockAnalyzerEngine(double positiveThreshold = 0.2, double n
 
     public static long EffectiveFreshnessMinutes(HorizonDefinition horizon, DateTimeOffset now)
     {
-        if (horizon.IsDaily) return horizon.FreshnessMinutes;
-        var easternNow = TimeZoneInfo.ConvertTime(now, EasternTime);
-        if (easternNow.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) return WeekendIntradayFreshness;
-        var minuteOfDay = easternNow.Hour * 60 + easternNow.Minute;
-        return minuteOfDay >= OpenMinutes && minuteOfDay < CloseMinutes ? horizon.FreshnessMinutes : OffHoursIntradayFreshness;
+        return horizon.FreshnessMinutes;
     }
 
     private static AnalysisResult Insufficient(MarketSnapshot snapshot, HorizonDefinition horizon, DateTimeOffset? timestamp, long? age,
         IReadOnlyList<string> warnings, IndicatorValues? indicators = null, IReadOnlyList<SignalContribution>? signals = null, NewsSentimentBatch? news = null) =>
         new(snapshot.Symbol, horizon, Direction.NeutralInsufficientData, 0, string.IsNullOrWhiteSpace(snapshot.Provider) ? "Unknown" : snapshot.Provider,
             timestamp, snapshot.RetrievedAt, age, snapshot.IntervalMinutes, snapshot.Quote, indicators, signals ?? [], Recommendation.Unavailable, null,
-            warnings, $"Insufficient live data. {string.Join(" ", warnings)} No directional prediction was generated.", news);
+            warnings.Concat(MarketHoursPolicy.Context(horizon, timestamp)).ToList(), $"Insufficient live data. {string.Join(" ", warnings)} No directional prediction was generated.", news);
 }
 
 public static class HeadlineSentimentScorer

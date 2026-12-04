@@ -28,7 +28,7 @@ enum class Direction { UP, DOWN, NEUTRAL, NEUTRAL_INSUFFICIENT_DATA }
 
 enum class Recommendation { BUY, SELL, HOLD, UNAVAILABLE }
 
-enum class MarketSession { OVERNIGHT, PRE_MARKET, REGULAR, AFTER_HOURS, CLOSED }
+enum class MarketSession { OVERNIGHT, PRE_MARKET, REGULAR, AFTER_HOURS, MAINTENANCE_BREAK, CLOSED }
 
 data class ProjectedPriceRange(
     val low: Double,

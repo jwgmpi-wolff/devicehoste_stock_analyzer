@@ -51,7 +51,9 @@ class YahooFinanceMarketDataProviderTest {
         assertTrue(quote.afterHoursIsPrior)
         assertEquals(2, candles.candles.size)
         assertEquals(3, server.requestCount)
-        assertTrue(server.takeRequest().path.orEmpty().contains("/v8/finance/chart"))
+        val analysisPath = server.takeRequest().path.orEmpty()
+        assertTrue(analysisPath.contains("/v8/finance/chart"))
+        assertTrue(analysisPath.contains("includePrePost=true"))
         assertTrue(server.takeRequest().path.orEmpty().contains("/v7/finance/quote"))
         val extendedPath = server.takeRequest().path.orEmpty()
         assertTrue(extendedPath.contains("includePrePost=true"))
@@ -80,9 +82,38 @@ class YahooFinanceMarketDataProviderTest {
     fun overnightSessionUsesSundayOpenAndFridayClose() {
         val provider = provider()
         assertEquals(MarketSession.CLOSED, provider.marketSession(Instant.parse("2026-08-16T23:00:00Z")))
-        assertEquals(MarketSession.OVERNIGHT, provider.marketSession(Instant.parse("2026-08-17T00:30:00Z")))
+        assertEquals(MarketSession.CLOSED, provider.marketSession(Instant.parse("2026-08-17T00:30:00Z")))
+        assertEquals(MarketSession.OVERNIGHT, provider.marketSession(Instant.parse("2026-08-17T01:00:00Z")))
         assertEquals(MarketSession.OVERNIGHT, provider.marketSession(Instant.parse("2026-08-17T06:00:00Z")))
         assertEquals(MarketSession.CLOSED, provider.marketSession(Instant.parse("2026-08-15T00:30:00Z")))
+    }
+
+    @Test
+    fun usesLatestObservedExtendedChartPriceWithoutRelabelingRegularClose() = runBlocking {
+        server.enqueue(MockResponse().setBody(EXTENDED_SESSION_CHART_JSON))
+        server.enqueue(MockResponse().setBody(QUOTE_JSON))
+        server.enqueue(MockResponse().setBody(EXTENDED_SESSION_CHART_JSON))
+        val provider = provider()
+        val quote = provider.getQuote("MSFT")
+        val candles = provider.getIntradayCandles("MSFT", 1, 120)
+        assertEquals(504.01, quote.price, 0.0)
+        assertEquals(Instant.ofEpochSecond(1_786_501_260), quote.timestamp)
+        assertEquals(0.20, quote.overnightChange ?: 0.0, 0.0001)
+        assertTrue(quote.price != 999.0)
+        assertEquals(5, candles.candles.size)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun maintenanceSampleIsNotReportedAsOvernight() = runBlocking {
+        val maintenanceTimestamp = Instant.parse("2026-08-12T00:30:00Z").epochSecond
+        val chart = """{"chart":{"result":[{"meta":{"regularMarketPrice":503.81,"regularMarketTime":1786478400},"timestamp":[$maintenanceTimestamp],"indicators":{"quote":[{"close":[505.0]}]}}]}}"""
+        server.enqueue(MockResponse().setBody(CHART_JSON))
+        server.enqueue(MockResponse().setBody(QUOTE_JSON))
+        server.enqueue(MockResponse().setBody(chart))
+        val quote = provider().getQuote("MSFT")
+        assertEquals(null, quote.overnightPrice)
+        assertEquals(null, quote.afterHoursPrice)
     }
 
     private fun provider() = YahooFinanceMarketDataProvider(

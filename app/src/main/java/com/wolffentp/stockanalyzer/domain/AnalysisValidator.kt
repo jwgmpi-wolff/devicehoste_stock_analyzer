@@ -18,20 +18,24 @@ class AnalysisValidator {
             return warnings
         }
         val freshnessMinutes = MarketHoursPolicy.effectiveFreshnessMinutes(horizon, now)
-        val age = Duration.between(latest.timestamp, now).toMinutes()
-        if (age < 0) warnings += "Source timestamp is in the future."
-        if (age > freshnessMinutes) warnings += "Market data is stale (${age} minutes old)."
+        val sourceAge = Duration.between(latest.timestamp, now)
+        val age = sourceAge.toMinutes()
+        if (sourceAge.isNegative) warnings += "Source timestamp is in the future."
+        if (sourceAge > Duration.ofMinutes(freshnessMinutes)) warnings += "Market data is stale (${age} minutes old)."
         if (snapshot.intervalMinutes != horizon.candleIntervalMinutes) {
             warnings += "Candle interval does not match the ${horizon.label} horizon."
         }
         val requiredForHorizon = horizon.periods + 1
         if (snapshot.candles.size < requiredForHorizon) {
             warnings += "Insufficient candles for the ${horizon.label} horizon."
+        } else if (MarketHoursPolicy.analysisCandles(snapshot.candles, horizon).size < requiredForHorizon) {
+            warnings += "Insufficient continuous candles for the ${horizon.label} horizon after a data gap or session break. No missing bars were filled."
         }
         snapshot.quote?.let { quote ->
-            val quoteAge = Duration.between(quote.timestamp, now).toMinutes()
-            if (quoteAge < 0) warnings += "Quote timestamp is in the future."
-            if (quoteAge > freshnessMinutes) warnings += "Latest quote is stale (${quoteAge} minutes old)."
+            val quoteDuration = Duration.between(quote.timestamp, now)
+            val quoteAge = quoteDuration.toMinutes()
+            if (quoteDuration.isNegative) warnings += "Quote timestamp is in the future."
+            if (quoteDuration > Duration.ofMinutes(freshnessMinutes)) warnings += "Latest quote is stale (${quoteAge} minutes old)."
             if (quote.provider != snapshot.provider) warnings += "Quote provider does not match candle provider."
             if (quote.price <= 0.0) warnings += "Provider returned an invalid quote price."
         }

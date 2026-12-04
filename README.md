@@ -11,6 +11,11 @@ Every available project package is indexed below, including older versions. Pref
 
 | Version / source | Package | Download |
 | --- | --- | --- |
+| 1.8.0 / Git LFS | Android APK (debug) | [releases/1.8.0/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.8.0/StockMovementAnalyzer-debug.apk) |
+| 1.8.0 / Git LFS | Windows installer | [releases/1.8.0/StockMovementAnalyzer-Setup-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.8.0/StockMovementAnalyzer-Setup-arm64.exe) |
+| 1.8.0 / Git LFS | Windows installer | [releases/1.8.0/StockMovementAnalyzer-Setup-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.8.0/StockMovementAnalyzer-Setup-x64.exe) |
+| 1.8.0 / Git LFS | Windows executable | [releases/1.8.0/StockMovementAnalyzer-Windows-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.8.0/StockMovementAnalyzer-Windows-arm64.exe) |
+| 1.8.0 / Git LFS | Windows executable | [releases/1.8.0/StockMovementAnalyzer-Windows-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.8.0/StockMovementAnalyzer-Windows-x64.exe) |
 | Git LFS | Android APK (debug) | [releases/1.7.0/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.7.0/StockMovementAnalyzer-debug.apk) |
 | Git LFS | Windows installer | [releases/1.7.0/StockMovementAnalyzer-Setup-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.7.0/StockMovementAnalyzer-Setup-arm64.exe) |
 | Git LFS | Windows installer | [releases/1.7.0/StockMovementAnalyzer-Setup-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.7.0/StockMovementAnalyzer-Setup-x64.exe) |
@@ -63,11 +68,36 @@ The app retrieves:
 - one-minute OHLCV for intraday horizons and daily OHLCV for 1/5/10-day horizons from the same chart endpoint;
 - ticker-related headlines, publishers, links, and publication timestamps from `query1.finance.yahoo.com/v1/finance/search`.
 
-Yahoo's public chart currently publishes regular, pre-market, and after-hours samples, but no distinct 20:00-04:00 ET overnight samples. The clients never relabel after-hours data as overnight data. They retain the last genuine overnight snapshot when a provider supplies one and retain the last Yahoo after-hours snapshot from five-day extended-session history. Both snapshots are stored locally and remain visible across refresh failures and app restarts until a newer value from the same session type replaces them.
+Both clients explicitly request Yahoo intraday charts with `includePrePost=true`. The main quote uses the latest observed positive chart close when newer than the regular quote, retaining that sample's actual source timestamp; future chart prices cannot become the quote. Regular-close metadata is not relabeled as a current overnight quote. Extended-hours availability, including distinct overnight samples, depends on Yahoo's actual coverage; a planned venue rollout does not establish provider support. The clients never relabel after-hours or 20:00-21:00 ET maintenance samples as overnight data. They retain the last genuine overnight snapshot when a provider supplies one and retain the last Yahoo after-hours snapshot from five-day extended-session history. Both snapshots are stored locally and remain visible across refresh failures and app restarts until a newer value from the same session type replaces them. Retained snapshots never satisfy freshness checks for a new prediction.
 
 Quote and candle calls share a short in-memory response cache to avoid duplicate chart requests during one refresh. Completed OHLCV candles and sourced news observations are now saved locally for training; quotes and model predictions are not training labels. News is filtered to articles whose `relatedTickers` contains the requested symbol. Yahoo does not provide a sentiment score in this response, so the app labels its deterministic local headline score rather than attributing that score to Yahoo.
 
 No setup is required beyond normal Android internet access. `local.properties` remains optional and may contain only Android SDK settings or non-secret analyzer thresholds.
+
+## 23/5 sessions and around-the-clock analysis (1.8.0)
+
+Android and Windows use this **planned** U.S. equities schedule, supplied for Nasdaq/NYSE Arca readiness. Times are Seattle/Pacific (`America/Los_Angeles`); calculations use DST-aware New York time, three hours ahead:
+
+| Session | Pacific | Eastern |
+| --- | --- | --- |
+| Overnight | 6 PM-1 AM | 9 PM-4 AM |
+| Pre-market | 1-6:30 AM | 4-9:30 AM |
+| Regular | 6:30 AM-1 PM | 9:30 AM-4 PM |
+| After-hours | 1-5 PM | 4-8 PM |
+| Maintenance break | 5-6 PM | 8-9 PM |
+
+The weekly window assumes **Sunday 6 PM-Friday 5 PM Pacific**. This is schedule context, not a live exchange calendar or confirmation of launch, holiday/early-close handling, symbol eligibility, broker access, or market-data entitlement. Fresh provider evidence remains authoritative; the schedule does not hard-block other markets such as 24/7 crypto. References: [Nasdaq 23/5](https://www.nasdaq.com/23-5-trading) and the supplied [NYSE Arca extended-hours interpretation](https://beta.nyse.com/publicdocs/nyse/markets/nyse-arca/rule-interpretations/2026/Extended_Hours_Trading_%28Arca_Equities%29_%2811.10.2026%29.pdf).
+
+- Intraday quotes **and** candles must be at most **15 minutes old at every hour**, including overnight and weekends. The old 18-hour off-hours and 72-hour weekend grace periods are removed. A stale regular close cannot support a live overnight prediction. Daily horizons retain their existing five-calendar-day freshness and observed-session semantics.
+- All intraday indicators and ranges use only the latest uninterrupted sequence of one-minute bars. A maintenance break, holiday, halt, missing minute, or duplicate timestamp resets that sequence; no bars are fabricated. If fewer than the selected horizon plus one bars remain, the result is unavailable. Enough new bars restore analysis without reusing pre-gap indicators. Older observed bars remain available in saved history.
+- Relative volume and rolling VWAP use only the trailing bars in the same scheduled ET time window. They do not compare a just-opened overnight session with regular-hours volume or estimate a historical same-time-of-day baseline. Very low observed relative volume is disclosed, not converted into an invented spread or execution forecast.
+- **23/5 hours & risks** on Android and **23/5 trading hours and behavioral risks** on Windows expose the schedule and all seven possible effects: overnight price discovery, changed opening volatility, longer algorithmic activity, international participation, thin liquidity/wider spreads, impulsive retail monitoring, and distributed institutional execution. These are scenarios, **not guaranteed outcomes or additional directional signals**.
+- Per-analysis limitations and local-model prompts disclose the scheduled time window, incomplete/unmeasured liquidity and spread evidence, and uncertainty. Existing weights and thresholds are unchanged. Confidence remains signal strength, not a calibrated probability. No trades are executed.
+- Finnhub/proxy access remains subject to actual coverage and plan permissions; Marketstack remains EOD-only. This update cannot manufacture overnight prices, historical events, investor flows, or order-book data that providers do not supply.
+
+Verification: run the Android unit tests and Windows verification commands below. Regression cases cover all session boundaries, weekly closure, DST, exact 15-minute freshness, gaps/recovery, session-local volume, genuine extended quotes, future-sample rejection, and local-model limitations. Builds produce version **1.8.0**; **1.7.0 remains an unchanged historical release**. Local packages are not uploaded or installed automatically.
+
+The local [1.8.0 package folder](releases/1.8.0) includes the debug-signed APK, self-contained Windows x64/ARM64 executables and setup entry points, and [SHA-256 checksums](releases/1.8.0/SHA256SUMS.txt). Compare a package with `Get-FileHash -Algorithm SHA256 <package-path>` before installation. Repository download links become available only after the new files and Git LFS objects are published. The existing deployment script installs apps; use the individual build/publish commands below if you only want packages. No signing-key or runtime/dependency changes are required for an in-place debug update using the same debug key.
 
 ### Finnhub endpoint
 

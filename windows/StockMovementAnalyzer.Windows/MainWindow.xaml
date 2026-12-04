@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:StockMovementAnalyzer.Windows"
         mc:Ignorable="d"
         Title="Stock Movement Analyzer" Height="760" Width="1240" MinHeight="620" MinWidth="940"
         Background="#F5F5F2" FontFamily="Segoe UI">
@@ -62,7 +63,7 @@
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock Text="Stock Movement Analyzer" FontFamily="Georgia" FontWeight="Bold" FontSize="30" Foreground="#17332D"/>
-                <TextBlock Text="Live evidence, deterministic projections, and optional free local-model review" Foreground="#52625E" Margin="0,4,0,12"/>
+                <TextBlock Text="Fresh evidence at any hour. Planned 23/5 sessions; no invented overnight data." Foreground="#52625E" Margin="0,4,0,12"/>
             </StackPanel>
             <Border Grid.Column="1" Background="#E3EFEA" Padding="12,8" CornerRadius="4" VerticalAlignment="Top">
                 <TextBlock Text="{Binding Status}" Foreground="#17332D"/>
@@ -122,6 +123,16 @@
                     </WrapPanel>
                 </StackPanel>
                 <StackPanel Grid.Row="3" Margin="6,8,0,0">
+                    <Expander Header="23/5 trading hours and behavioral risks">
+                        <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <TextBlock Text="{x:Static local:MarketHoursPolicy.Schedule}" TextWrapping="Wrap" Margin="0,6"/>
+                                <TextBlock Text="{x:Static local:MarketHoursPolicy.BehavioralContext}" TextWrapping="Wrap" Margin="0,6"/>
+                                <TextBlock Text="Intraday quotes and candles must be no more than 15 minutes old at every hour. Missing bars and maintenance breaks are not bridged. This app does not execute trades. Not financial advice."
+                                           TextWrapping="Wrap" Margin="0,6"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Expander>
                     <Expander Header="Provider API keys" Margin="0,8,0,0">
                         <StackPanel>
                             <WrapPanel>
