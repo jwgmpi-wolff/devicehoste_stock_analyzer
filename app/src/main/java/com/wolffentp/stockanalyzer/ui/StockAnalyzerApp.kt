@@ -159,9 +159,12 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
             },
         )
     }) { padding ->
-        Column(
+        DashboardLayout(
+            tableMode = tableMode,
+            onTableModeChange = { tableMode = it },
+            onShowTradingHours = { showTradingHours = true },
             modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(padding).padding(horizontal = 16.dp),
-        ) {
+            controls = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Probabilistic analysis", style = MaterialTheme.typography.headlineLarge, fontSize = 30.sp)
                 Text("Fresh evidence at any hour. Planned 23/5 sessions; no invented overnight data.", color = Color(0xFF55555D))
@@ -210,19 +213,6 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
                         enabled = state.modelSettings.marketDataProvider != "Marketstack")
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !tableMode,
-                        onClick = { tableMode = false },
-                        label = { Text("Cards") },
-                    )
-                    FilterChip(
-                        selected = tableMode,
-                        onClick = { tableMode = true },
-                        label = { Text("Table") },
-                    )
-                    TextButton(onClick = { showTradingHours = true }) { Text("23/5 hours & risks") }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { fidelityCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain")) }) {
                         Text("Import Fidelity")
                     }
@@ -241,18 +231,19 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
                 }
                 state.historyStatus?.let { Text(it, color = Color(0xFF52625E), fontSize = 13.sp) }
             }
-            Spacer(Modifier.height(12.dp))
+            },
+        ) {
             if (state.rows.isNotEmpty()) {
                 if (tableMode) {
                     StockTable(
                         rows = state.rows,
                         onSelect = model::select,
-                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        modifier = Modifier.fillMaxSize(),
                     )
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 150.dp),
-                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -269,7 +260,7 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
                 }
             } else {
                 Column(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {

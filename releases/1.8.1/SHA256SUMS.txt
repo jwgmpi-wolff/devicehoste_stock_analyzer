@@ -1,0 +1,1 @@
+d71eea000f3b21ce170c976c35cb750cee921f88973ccbeaef4328de69d3be26  StockMovementAnalyzer-debug.apk

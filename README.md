@@ -11,6 +11,7 @@ Every available project package is indexed below, including older versions. Pref
 
 | Version / source | Package | Download |
 | --- | --- | --- |
+| 1.8.1 / Git LFS | Android APK (debug) | [releases/1.8.1/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.8.1/StockMovementAnalyzer-debug.apk) |
 | 1.8.0 / Git LFS | Android APK (debug) | [releases/1.8.0/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.8.0/StockMovementAnalyzer-debug.apk) |
 | 1.8.0 / Git LFS | Windows installer | [releases/1.8.0/StockMovementAnalyzer-Setup-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.8.0/StockMovementAnalyzer-Setup-arm64.exe) |
 | 1.8.0 / Git LFS | Windows installer | [releases/1.8.0/StockMovementAnalyzer-Setup-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.8.0/StockMovementAnalyzer-Setup-x64.exe) |
@@ -254,6 +255,20 @@ Quote responses contain `symbol`, numeric `price`, ISO-8601 `timestamp`, and `pr
 ## Run Android
 
 Prerequisites: Android Studio or JDK 17, Android SDK 35, and an Android 8.0 (API 26) or newer emulator/device.
+
+### Responsive dashboard (Android 1.8.1)
+
+The dashboard starts with its controls collapsed in landscape or a short window (under 480 dp of dashboard height). **Show controls / Hide controls** expands or collapses the header. Portrait starts expanded; portrait and compact-window expansion choices are saved independently, along with the Cards/Table selection, across rotation and activity recreation.
+
+Expanded controls are capped at 40% of the space below the view toolbar and scroll independently, leaving the remaining area for the watchlist. **Cards**, **Table**, and **23/5 hours & risks** remain available while controls are hidden; the toolbar scrolls horizontally in narrow windows. The table retains its own horizontal and vertical scrolling, cards retain their grid scrolling, and the analysis detail view remains vertically scrollable. Keyboard height is excluded when selecting the default layout mode so editing a symbol does not unexpectedly collapse the controls.
+
+Compose/Robolectric regression tests measure available content space in portrait, landscape, and short windows, exercise header/list scrolling and view switching, and verify state restoration. Run only these tests with:
+
+```powershell
+.\gradlew.bat testDebugUnitTest --tests com.wolffentp.stockanalyzer.ui.DashboardLayoutTest
+```
+
+These tests run on the JVM without installing or changing an app on an attached device. The layout tests disable Robolectric's optional native Conscrypt provider because no TLS is needed for layout testing and its native Windows ARM64 library is unavailable. Test dependencies are resolved by Gradle. The [Android 1.8.1 APK and checksums](releases/1.8.1) are separate from the unchanged Windows 1.8.0 packages; new repository download URLs require publication first.
 
 ```powershell
 .\gradlew.bat testDebugUnitTest
