@@ -317,6 +317,7 @@ try
     await MarketstackVerification.RunAsync(temporaryRoot);
     await ExtendedHoursVerification.RunAsync();
     TraderAdviceVerification.Run(temporaryRoot);
+    HistoricalAnalysisVerification.Run(temporaryRoot);
     var historyPath = Path.Combine(temporaryRoot, "history.jsonl");
     var historyStore = new MarketHistoryStore(historyPath);
     var historySnapshot = Snapshot(now, index => 100 + index);

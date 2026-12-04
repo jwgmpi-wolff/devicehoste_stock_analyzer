@@ -11,6 +11,11 @@ Every available project package is indexed below, including older versions. Pref
 
 | Version / source | Package | Download |
 | --- | --- | --- |
+| 1.10.0 / Git LFS | Android APK (debug) | [releases/1.10.0/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.0/StockMovementAnalyzer-debug.apk) |
+| 1.10.0 / Git LFS | Windows installer | [releases/1.10.0/StockMovementAnalyzer-Setup-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.0/StockMovementAnalyzer-Setup-arm64.exe) |
+| 1.10.0 / Git LFS | Windows installer | [releases/1.10.0/StockMovementAnalyzer-Setup-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.0/StockMovementAnalyzer-Setup-x64.exe) |
+| 1.10.0 / Git LFS | Windows executable | [releases/1.10.0/StockMovementAnalyzer-Windows-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.0/StockMovementAnalyzer-Windows-arm64.exe) |
+| 1.10.0 / Git LFS | Windows executable | [releases/1.10.0/StockMovementAnalyzer-Windows-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.0/StockMovementAnalyzer-Windows-x64.exe) |
 | 1.9.0 / Git LFS | Android APK (debug) | [releases/1.9.0/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.9.0/StockMovementAnalyzer-debug.apk) |
 | 1.9.0 / Git LFS | Windows installer | [releases/1.9.0/StockMovementAnalyzer-Setup-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.9.0/StockMovementAnalyzer-Setup-arm64.exe) |
 | 1.9.0 / Git LFS | Windows installer | [releases/1.9.0/StockMovementAnalyzer-Setup-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.9.0/StockMovementAnalyzer-Setup-x64.exe) |
@@ -64,7 +69,7 @@ The grid includes **$$ change** beside **Price**, showing the dollar difference 
 - `windows/`: native .NET 8 WPF grid, cross-platform parity verification, and self-contained per-user setup for Windows x64 and ARM64.
 - `proxy/`: optional dependency-free Node 20 adapter for deployments that already use Finnhub or Alpha Vantage.
 
-The default Android client calls Yahoo Finance public HTTPS endpoints directly. It requires no account, API key, paid plan, proxy deployment, or `marketData.baseUrl` setting. Yahoo Finance is a best-effort public source rather than a contracted application API, so availability, throttling, and response compatibility are not guaranteed. Provider failures never generate substituted market values.
+The default Android client calls Yahoo Finance public HTTPS endpoints directly. It requires no account, API key, paid plan, proxy deployment, or `marketData.baseUrl` setting. Yahoo Finance is a best-effort public source rather than a contracted application API, so availability, throttling, and response compatibility are not guaranteed. Provider failures never fabricate market values. When sufficient saved completed prices exist, separately labeled historical analysis remains available as described below.
 
 ## Live data provider
 
@@ -80,7 +85,21 @@ Quote and candle calls share a short in-memory response cache to avoid duplicate
 
 No setup is required beyond normal Android internet access. `local.properties` remains optional and may contain only Android SDK settings or non-secret analyzer thresholds.
 
-## Trader-specific technical guidance (1.9.0)
+## Historical advice, model details and retained training prices (1.10.0)
+
+Technical advice no longer disappears solely because the latest live quote or candle is stale, missing, or temporarily unavailable. Fresh validated analysis is preferred. Otherwise, Android and Windows try the selected provider's saved completed OHLCV history for that symbol and horizon:
+
+- The table/cards show **HISTORICAL BUY/SELL/HOLD**, the projected range, and profile-specific historical guidance rather than a generic unavailable result when enough evidence exists. Saved closes are marked **(saved)**. Stock details state the original **as-of date**, source age, provider, live-data failure/limitation, and that the projection is a scenario from that date, not a current price target or executable quote.
+- The latest usable continuous one-minute block is selected for intraday analysis. A short/incomplete newer block does not erase an older supported block. Daily horizons use observed daily bars. Providers, symbols and intervals are never mixed; gaps are not filled. Unsupported or insufficient history still produces an honest unavailable result. Existing live freshness limits and scoring weights are unchanged.
+- Saved prices are not used to invent live holding values, refresh dollar changes, or price flashes. Historical news is not invented or backfilled into saved-price scenarios. No trade is executed.
+- Clicking a row/card opens **Model guidance** for the selected trader type. Optional Ollama reviews must now return a distinct nonempty profile-guidance paragraph covering the timeframe, supporting evidence, confirmation/invalidation and risk. Missing/oversized guidance fails explicitly instead of looking like a successful review. Android's detail toolbar can refresh analysis and guidance; Windows uses **Refresh all**. Configure/enable a reachable Ollama model first; deterministic technical guidance remains available without it.
+- **Saved prices and training** in stock details reports per-provider one-minute/daily counts and timestamp coverage. Successful refreshes save completed candles; a failed quote no longer discards usable candles fetched in the same refresh. Existing history is retained across restarts. Model context uses only completed same-provider bars available by the live or historical cutoff.
+
+To collect more data, leave the app open with the desired symbols and refresh (or enable supported automatic refresh). **Backfill history** requests available daily history from the selected provider. Refresh afterward to update advice/coverage. Collection is not an operating-system background service and cannot recover unavailable intraday/event history. On Android use **Export training history**, then Windows **Import history**; Windows also supports **Export history**, **Generate dataset**, and opt-in local **Fine-tune**. Raw OHLCV/provenance remains the training source, not advice, model forecasts, holdings, profile preferences or credentials. Having saved bars does not itself guarantee enough valid examples or training quality; the trainer validates continuity and future observed labels.
+
+The [1.10.0 release](https://github.com/jwgmpi-wolff/devicehoste_stock_analyzer/releases/tag/v1.10.0) includes Android debug APK version code **12**, Windows ARM64/x64 executables/setup entry points, and [SHA-256 checksums](releases/1.10.0/SHA256SUMS.txt). Earlier releases remain unchanged. No model is downloaded, retrained, or activated automatically; installation does not erase saved app history.
+
+## Trader-specific technical guidance (introduced in 1.9.0)
 
 Android and Windows now offer three locally saved trader types:
 
@@ -92,7 +111,7 @@ Android and Windows now offer three locally saved trader types:
 
 On Android open **Settings > Trader type** or tap the dashboard's **Trader type** button. In landscape, tap **Show controls** first if needed; the selector remains inside the scrollable settings dialog. Choose a type and **Save**. Cards and the horizontally scrollable table show concise profile guidance; tap a stock for the complete explanation. On Windows choose the trader-type dropdown beside the horizon; the selection saves immediately, updates the **Profile guidance** column and evidence pane, and clears the previous profile's model review. **Refresh all** requests a new review.
 
-Changing profile does **not** change technical scores, weights, price ranges, confidence, the selected horizon, or holdings. Set a matching horizon yourself. Mismatches retain the baseline but withhold profile-specific setups and local-model requests. Missing, stale, future-dated, invalid or wrong-provider evidence also withholds supported advice; the existing intraday/daily freshness limits still apply. The selected profile and its technical constraints are included in optional Ollama prompts, and an old-profile review cannot be presented as belonging to the new selection.
+Changing profile does **not** change technical scores, weights, price ranges, confidence, the selected horizon, or holdings. Set a matching horizon yourself. Mismatches retain the baseline but withhold profile-specific setups and local-model requests. Missing, stale, future-dated, invalid or wrong-provider evidence cannot support live advice; existing intraday/daily freshness limits still apply. Version 1.10.0 adds explicitly dated historical scenarios when sufficient saved prices exist. The selected profile and its technical constraints are included in optional Ollama prompts, and an old-profile review cannot be presented as belonging to the new selection.
 
 Guidance is educational, not personalized investment advice or an instruction to trade. No portfolio allocation, leverage recommendation, withdrawal rate, retirement-income estimate, suitability determination, or guarantee of safety/returns is calculated. A daily technical window cannot establish a multi-year investment thesis or retirement readiness. Confidence remains signal strength, not a calibrated probability. Trader preferences stay in local settings and are not added to public-market history/training exports.
 
@@ -145,7 +164,7 @@ Incomplete OHLC records are excluded without filling missing prices. Partial cov
 
 ## Free local AI models
 
-AI review is Ollama-only. The technical Yahoo-backed calculation remains authoritative and available when Ollama is stopped, unreachable, or returns invalid output. Both platforms send the same validated price, signal contributions, baseline classification/range, and current sourced headlines to the selected local model. Intraday prompts include only non-future articles published within 24 hours; daily prompts allow seven days. Every article includes its publication timestamp. The provider rechecks quote and market-data freshness when the model call starts, uses temperature zero, rejects malformed recommendations, and rejects price ranges outside 50%-150% of the validated current quote. A stale or insufficient analysis produces no model request.
+AI review is Ollama-only. The technical calculation remains authoritative and available when Ollama is stopped, unreachable, or returns invalid output. Both platforms send the same validated reference price, signal contributions, baseline classification/range, and current sourced headlines to the selected local model. Intraday live prompts include only non-future articles published within 24 hours; daily live prompts allow seven days. Every article includes its publication timestamp. The provider rechecks live quote and market-data freshness when the model call starts, uses temperature zero, rejects malformed recommendations or missing profile guidance, and rejects price ranges outside 50%-150% of the validated reference price. Stale unmarked live results and insufficient analysis produce no model request. Explicitly historical results may receive a profile-specific review anchored to their saved-price cutoff, with historical context and no invented news; those projections are not current trade targets.
 
 Install Ollama from its official distribution, then explicitly download any free model supported by your hardware. A practical compact starting point is:
 

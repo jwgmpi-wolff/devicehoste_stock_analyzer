@@ -88,16 +88,68 @@ public sealed class MarketHistoryStore(string path)
         }
     }
 
-    public string Context(string symbol, int intervalMinutes, DateTimeOffset now)
+    public string Context(string symbol, int intervalMinutes, DateTimeOffset now, string? provider = null)
     {
         lock (gate)
         {
             var candles = Read(Path).Where(entry => entry.Symbol == symbol && entry.Kind == "candle" &&
-                entry.IntervalMinutes == intervalMinutes && entry.AvailableAt <= now)
+                entry.IntervalMinutes == intervalMinutes && entry.AvailableAt <= now && (provider is null || entry.Provider == provider))
                 .OrderBy(entry => entry.Timestamp).TakeLast(30);
             return string.Join("\n", candles.Select(entry =>
-                JsonSerializer.Serialize(new { timestamp = entry.Timestamp, open = entry.Open, high = entry.High,
+                JsonSerializer.Serialize(new { timestamp = entry.Timestamp, availableAt = entry.AvailableAt, intervalMinutes = entry.IntervalMinutes, open = entry.Open, high = entry.High,
                     low = entry.Low, close = entry.Close, volume = entry.Volume, provider = entry.Provider }, Options)));
+        }
+    }
+
+    public string Describe(string symbol, string provider)
+    {
+        lock (gate)
+        {
+            var candles = Read(Path).Where(entry => entry.Kind == "candle" && entry.Symbol == symbol && entry.Provider == provider).ToList();
+            var first = candles.Count == 0 ? "none" : candles.Min(entry => entry.Timestamp).ToString("O");
+            var last = candles.Count == 0 ? "none" : candles.Max(entry => entry.Timestamp).ToString("O");
+            return $"Saved price history: {symbol} ({provider})\n" +
+                $"{candles.Count(entry => entry.IntervalMinutes == 1)} one-minute bars; {candles.Count(entry => entry.IntervalMinutes == 1440)} daily bars.\n" +
+                $"Source coverage: {first} to {last}.\n" +
+                "Completed OHLCV is retained for export and local training. Dataset readiness still requires sufficient consecutive samples and future labels. Refresh/backfill collects more; model predictions are not training labels.";
+        }
+    }
+
+    public AnalysisResult? AnalyzeSaved(string symbol, string provider, HorizonDefinition horizon, DateTimeOffset now, string liveLimitation)
+    {
+        lock (gate)
+        {
+            var records = Read(Path).Where(entry => entry.Kind == "candle" && entry.Symbol == symbol && entry.Provider == provider &&
+                entry.IntervalMinutes == horizon.CandleIntervalMinutes && entry.AvailableAt <= now && entry.CollectedAt <= now)
+                .OrderBy(entry => entry.Timestamp).ToList();
+            var groups = new List<List<HistoryEntry>>();
+            foreach (var entry in records)
+            {
+                if (groups.Count == 0 || (!horizon.IsDaily && entry.Timestamp - groups[^1][^1].Timestamp != TimeSpan.FromMinutes(1)))
+                    groups.Add([]);
+                groups[^1].Add(entry);
+            }
+            foreach (var group in groups.AsEnumerable().Reverse())
+            {
+                if (group.Count < horizon.Periods + 1) continue;
+                var last = group[^1];
+                var asOf = group.Max(entry => entry.AvailableAt);
+                var candles = group.Select(entry => new Candle(entry.Timestamp, entry.Open!.Value, entry.High!.Value,
+                    entry.Low!.Value, entry.Close!.Value, entry.Volume)).ToList();
+                var coverage = string.Join(" ", group.Select(entry => entry.CoverageWarning).OfType<string>().Distinct());
+                var snapshot = new MarketSnapshot(symbol, provider, group.Max(entry => entry.CollectedAt), horizon.CandleIntervalMinutes,
+                    new Quote(symbol, last.Close!.Value, asOf, provider), candles, DataWarning: coverage.Length == 0 ? null : coverage);
+                var result = new StockAnalyzerEngine().Analyze(snapshot, horizon, asOf);
+                if (result.Recommendation == Recommendation.Unavailable) continue;
+                var notice = $"HISTORICAL analysis as of {asOf:O} from {group.Count} saved completed bars. Not live advice or an executable price. The projected {horizon.Label} range is a scenario from that date, not a current price target.";
+                return result with
+                {
+                    HistoricalAsOf = asOf, SourceAgeMinutes = (long)(now - result.LastDataTimestamp!.Value).TotalMinutes,
+                    Warnings = new[] { $"Live analysis unavailable: {liveLimitation}", notice }.Concat(result.Warnings).ToList(),
+                    Reason = $"{notice} {result.Reason}", HistorySummary = Describe(symbol, provider),
+                };
+            }
+            return null;
         }
     }
 

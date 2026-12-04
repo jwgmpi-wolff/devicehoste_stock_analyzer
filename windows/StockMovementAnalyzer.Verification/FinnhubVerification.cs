@@ -45,6 +45,29 @@ internal static class FinnhubVerification
         var analysis = await service.AnalyzeAsync("MSFT", HorizonDefinition.All[0], CancellationToken.None);
         Require(analysis.Provider == "Finnhub" && File.ReadAllText(historyPath).Contains("\"provider\":\"Finnhub\""),
             "Selected Finnhub data must flow through technical analysis and persisted training history.");
+        using (var offline = new HttpClient(new FixtureHandler(_ => new(HttpStatusCode.ServiceUnavailable))))
+        {
+            var saved = await new AnalysisService(offline, TestKey, new MarketHistoryStore(historyPath), useFinnhub: true)
+                .AnalyzeAsync("MSFT", HorizonDefinition.All[0], CancellationToken.None);
+            Require(saved.HistoricalAsOf is not null && saved.ProjectedPriceRange is not null &&
+                    saved.Warnings.Any(warning => warning.Contains("Live analysis unavailable")),
+                "Provider outages must use clearly labeled saved-price analysis when enough same-provider history exists.");
+        }
+        using (var quoteFailure = new HttpClient(new FixtureHandler(request =>
+               request.RequestUri!.AbsolutePath.EndsWith("/quote") ? new(HttpStatusCode.ServiceUnavailable) :
+               request.RequestUri.AbsolutePath.EndsWith("/stock/candle") ? Json(JsonSerializer.Serialize(new
+               {
+                   s = "ok", t = Enumerable.Range(0, 30).Select(index => timestamp - (29 - index) * 60L).ToArray(),
+                   o = Enumerable.Repeat(100, 30), h = Enumerable.Repeat(102, 30), l = Enumerable.Repeat(99, 30),
+                   c = Enumerable.Repeat(101, 30), v = Enumerable.Repeat(1000, 30),
+               })) : Json("[]"))))
+        {
+            var coldHistory = new MarketHistoryStore(Path.Combine(root, "quote-failure-history.jsonl"));
+            var saved = await new AnalysisService(quoteFailure, TestKey, coldHistory, useFinnhub: true)
+                .AnalyzeAsync("MSFT", HorizonDefinition.All[0], CancellationToken.None);
+            Require(saved.HistoricalAsOf is not null && coldHistory.Describe("MSFT", "Finnhub").Contains("30 one-minute bars"),
+                "A failed quote must not discard successfully collected completed prices.");
+        }
         var count = handler.RequestCount;
         await ExpectFailure(() => new FinnhubMarketDataProvider(client, "").GetQuoteAsync("MSFT", CancellationToken.None), "API key");
         Require(count == handler.RequestCount, "Missing credentials must fail before network access.");

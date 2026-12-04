@@ -38,10 +38,12 @@ public static class TraderAdvicePolicy
             new(summary, $"Trader type: {Label(profile)}\n{Focus(profile)}\n{detail}\n{Disclaimer}", allowed);
         if (result is null || result.Recommendation == Recommendation.Unavailable)
             return Advice("Wait for validated evidence", "Current validated price analysis is unavailable. No profile-specific setup or local-model review is supported.");
-        var freshness = TimeSpan.FromMinutes(StockAnalyzerEngine.EffectiveFreshnessMinutes(result.Horizon, now));
+        var evidenceTime = result.HistoricalAsOf ?? now;
+        var freshness = TimeSpan.FromMinutes(StockAnalyzerEngine.EffectiveFreshnessMinutes(result.Horizon, evidenceTime));
         if (result.LastDataTimestamp is not DateTimeOffset timestamp || result.Quote is not Quote quote ||
             !double.IsFinite(quote.Price) || quote.Price <= 0 || quote.Provider != result.Provider ||
-            timestamp > now || quote.Timestamp > now || now - timestamp > freshness || now - quote.Timestamp > freshness)
+            evidenceTime > now || timestamp > evidenceTime || quote.Timestamp > evidenceTime ||
+            evidenceTime - timestamp > freshness || evidenceTime - quote.Timestamp > freshness)
             return Advice("Wait for fresh evidence", "The saved analysis or quote is stale, invalid, or future-dated. Refresh before evaluating this profile.");
         if ((profile != TraderProfile.DayTrader) != result.Horizon.IsDaily)
         {
@@ -66,11 +68,13 @@ public static class TraderAdvicePolicy
         };
         var direction = result.Direction switch { Direction.Up => "UP", Direction.Down => "DOWN", _ => "NEUTRAL" };
         var detail = new List<string> { $"Observed technical direction: {direction} on {result.Horizon.Label}; source {timestamp:O} ({result.Provider})." };
+        if (result.HistoricalAsOf is { } asOf)
+            detail.Add($"HISTORICAL context as of {asOf:O}. This is a saved-price scenario, not a live setup. Revalidate against fresh prices before considering action.");
         if (extendedMomentum) detail.Add("RSI is at or above 70; extended momentum does not prove a reversal.");
         if (thinVolume) detail.Add("Latest volume is below half the recent baseline; thin-volume moves need caution.");
         if (profile == TraderProfile.DayTrader) detail.Add("Bid-ask spreads and order-book depth are unmeasured. Use setup confirmation rather than assuming an executable price or a guaranteed opening gap.");
         if (result.Indicators?.RelativeVolume is null) detail.Add("Volume confirmation is unavailable; no volume or liquidity assumption was substituted.");
         if (profile == TraderProfile.NearRetirement) detail.Add("Review concentration and liquidity needs with a qualified adviser; no asset allocation, withdrawal rate, retirement-income projection, or safety guarantee is calculated.");
-        return Advice(summary, string.Join("\n", detail), true);
+        return Advice(result.HistoricalAsOf is null ? summary : $"Historical: {summary}", string.Join("\n", detail), true);
     }
 }

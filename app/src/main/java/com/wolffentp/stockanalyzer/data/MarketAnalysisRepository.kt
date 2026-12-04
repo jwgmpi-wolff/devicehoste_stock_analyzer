@@ -4,6 +4,7 @@ import com.wolffentp.stockanalyzer.domain.AnalysisResult
 import com.wolffentp.stockanalyzer.domain.Horizon
 import com.wolffentp.stockanalyzer.domain.MarketSnapshot
 import com.wolffentp.stockanalyzer.domain.StockMovementAnalyzer
+import com.wolffentp.stockanalyzer.domain.Recommendation
 import java.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -16,10 +17,31 @@ class MarketAnalysisRepository(
     private val clock: () -> Instant = Instant::now,
     private val history: MarketHistoryStore? = null,
 ) {
-    suspend fun analyze(symbol: String, horizon: Horizon): AnalysisResult = coroutineScope {
+    suspend fun analyze(symbol: String, horizon: Horizon): AnalysisResult {
         val normalized = symbol.trim().uppercase()
         require(SYMBOL.matches(normalized)) { "Symbol must contain 1-10 letters, digits, dot, or hyphen." }
-        val quoteRequest = async { provider.getQuote(normalized) }
+        val result = try { analyzeLive(normalized, horizon) }
+        catch (error: MarketDataException) {
+            return savedAnalysis(normalized, horizon, error.message ?: "Provider request failed.") ?: throw error
+        }
+        if (result.recommendation == Recommendation.UNAVAILABLE) {
+            savedAnalysis(normalized, horizon, result.warnings.joinToString(" "))?.let { return it }
+        }
+        return result.copy(historySummary = withContext(Dispatchers.IO) {
+            history?.describe(normalized, provider.displayName) ?: "History collection is not configured."
+        })
+    }
+
+    private suspend fun savedAnalysis(symbol: String, horizon: Horizon, reason: String): AnalysisResult? =
+        withContext(Dispatchers.IO) { history?.analyzeSaved(symbol, provider.displayName, horizon, analyzer, clock(), reason) }
+
+    private suspend fun analyzeLive(symbol: String, horizon: Horizon): AnalysisResult = coroutineScope {
+        val normalized = symbol.trim().uppercase()
+        require(SYMBOL.matches(normalized)) { "Symbol must contain 1-10 letters, digits, dot, or hyphen." }
+        val quoteRequest = async {
+            try { Result.success(provider.getQuote(normalized)) }
+            catch (error: MarketDataException) { if (history == null) throw error else Result.failure(error) }
+        }
         val candleRequest = async {
             provider.getIntradayCandles(
                 normalized,
@@ -28,7 +50,7 @@ class MarketAnalysisRepository(
             )
         }
         val newsRequest = async { runCatching { provider.getNewsOrSentiment(normalized) } }
-        val quote = quoteRequest.await()
+        val quoteResult = quoteRequest.await()
         val series = candleRequest.await()
         val newsResult = newsRequest.await()
         val snapshot = MarketSnapshot(
@@ -36,13 +58,15 @@ class MarketAnalysisRepository(
             series.provider,
             series.retrievedAt,
             series.intervalMinutes,
-            quote,
+            quoteResult.getOrNull(),
             series.candles,
             news = newsResult.getOrNull(),
             newsWarning = newsResult.exceptionOrNull()?.message,
-            dataWarning = series.dataWarning,
+            dataWarning = listOfNotNull(series.dataWarning, quoteResult.exceptionOrNull()?.let { "Live quote unavailable: ${it.message}" })
+                .takeIf { it.isNotEmpty() }?.joinToString(" "),
         )
         withContext(Dispatchers.IO) { history?.save(snapshot) }
+        quoteResult.getOrThrow()
         analyzer.analyze(snapshot, horizon, clock())
     }
 

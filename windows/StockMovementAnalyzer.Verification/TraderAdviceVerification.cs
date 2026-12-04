@@ -54,9 +54,9 @@ internal static class TraderAdviceVerification
         }
         var row = new StockRow("TEST", null, null);
         row.ApplyTechnical(intraday);
-        var review = new ModelReview("HOLD", 120, 135, "Isolated fixture.");
+        var review = new ModelReview("HOLD", 120, 135, "Isolated fixture.") { Guidance = "Review the selected profile's technical context and risk." };
         row.ApplyModel(review, "isolated-fixture");
-        Require(row.ModelDetails.Contains("Day trader"), "Displayed reviews must identify their trader profile.");
+        Require(row.ModelDetails.Contains("Day trader") && row.ModelDetails.Contains(review.Guidance), "Expanded model details must identify their profile and display generated guidance.");
         var technical = row.Technical;
         var changed = new HashSet<string?>();
         row.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
@@ -105,11 +105,27 @@ internal static class TraderAdviceVerification
             catch (InvalidOperationException error) when (error.Message.StartsWith("Choose a ")) { rejected = true; }
             Require(rejected && handler.Prompts.Count == count, "Mismatched horizons must be rejected before making a model request.");
         }
+        foreach (var invalid in new[] { "", new string('x', 1201) })
+        {
+            handler.Guidance = invalid;
+            var rejected = false;
+            try { await client.ReviewAsync("http://127.0.0.1:11434", "isolated-fixture", intraday, CancellationToken.None); }
+            catch (InvalidOperationException error) when (error.Message.Contains("profile guidance")) { rejected = true; }
+            Require(rejected, "Missing or oversized model guidance must fail explicitly, not masquerade as a successful review.");
+        }
+        handler.Guidance = "Day trader: historical scenario only; revalidate with fresh prices.";
+        var historicalClient = new OllamaClient(http, () => now.AddDays(1));
+        var historical = await historicalClient.ReviewAsync("http://127.0.0.1:11434", "isolated-fixture",
+            intraday with { HistoricalAsOf = now }, CancellationToken.None);
+        Require(historical.Guidance == handler.Guidance && handler.Prompts[^1].Contains("HISTORICAL as of") &&
+                handler.Prompts[^1].Contains("not current targets"),
+            "Historical model guidance must explicitly distinguish saved-price scenarios from live advice.");
     }
 
     private sealed class ProfileModelHandler : HttpMessageHandler
     {
         public List<string> Prompts { get; } = [];
+        public string Guidance { get; set; } = "Review the selected profile's technical context, confirmation and risk.";
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             using var document = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
@@ -118,7 +134,7 @@ internal static class TraderAdviceVerification
             {
                 Content = new StringContent(JsonSerializer.Serialize(new
                 {
-                    response = """{"recommendation":"HOLD","low":120,"high":135,"rationale":"Isolated fixture."}"""
+                    response = JsonSerializer.Serialize(new { recommendation = "HOLD", low = 120, high = 135, rationale = "Isolated fixture.", guidance = Guidance })
                 }))
             };
         }

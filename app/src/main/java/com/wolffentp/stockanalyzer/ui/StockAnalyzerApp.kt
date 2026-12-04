@@ -109,7 +109,8 @@ fun StockAnalyzerApp(stockViewModel: StockViewModel = viewModel()) {
         if (selected == null) {
             Dashboard(state, stockViewModel)
         } else {
-            AnalysisDetail(selected, state.modelSettings.traderProfile, onBack = { stockViewModel.select(null) })
+            AnalysisDetail(selected, state.modelSettings.traderProfile, state.isRefreshing, onRefresh = stockViewModel::refresh,
+                onBack = { stockViewModel.select(null) })
         }
     }
 }
@@ -343,7 +344,7 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
 }
 
 @Composable
-private fun StockTable(rows: List<StockRowState>, traderProfile: TraderProfile, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun StockTable(rows: List<StockRowState>, traderProfile: TraderProfile, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     val scroll = rememberScrollState()
     LazyColumn(modifier = modifier.horizontalScroll(scroll)) {
         item { StockTableHeader() }
@@ -384,7 +385,7 @@ private fun StockTableRow(row: StockRowState, traderProfile: TraderProfile, onCl
     ) {
         TableCell(row.symbol, 76.dp, FontWeight.Bold)
         TableCell(
-            quote?.price?.let { String.format(Locale.US, "$%,.2f", it) } ?: "Unavailable",
+            quote?.price?.let { String.format(Locale.US, "$%,.2f", it) + if (result?.historicalAsOf != null) " (saved)" else "" } ?: "Unavailable",
             92.dp,
             flashArgb = row.priceFlashArgb,
         )
@@ -403,7 +404,7 @@ private fun StockTableRow(row: StockRowState, traderProfile: TraderProfile, onCl
             color = quote?.afterHoursColor() ?: Color(0xFF6B6B72),
             flashArgb = row.afterHoursFlashArgb,
         )
-        TableCell(recommendationLabel(result?.recommendation), 100.dp, FontWeight.Bold, technicalColor)
+        TableCell(technicalLabel(result), 100.dp, FontWeight.Bold, technicalColor)
         TableCell(priceRangeText(result), 146.dp, color = technicalColor)
         TableCell(result?.let { "${it.confidence}%" } ?: "Unavailable", 92.dp, FontWeight.Bold, technicalColor)
         TableCell(TraderAdvicePolicy.evaluate(result, traderProfile).summary, 220.dp)
@@ -492,7 +493,7 @@ private fun StockGridCard(
                 Text(horizon.label, color = Color(0xFF606067), fontWeight = FontWeight.Bold)
             }
             RefreshingMarketText(
-                text = quote?.price?.let { String.format(Locale.US, "$%,.2f", it) } ?: "Price unavailable",
+                text = quote?.price?.let { String.format(Locale.US, "$%,.2f", it) + if (result?.historicalAsOf != null) " (saved)" else "" } ?: "Price unavailable",
                 flashArgb = row.priceFlashArgb,
                 fontSize = 21,
             )
@@ -509,7 +510,8 @@ private fun StockGridCard(
                 flashArgb = row.afterHoursFlashArgb,
                 color = quote?.afterHoursColor() ?: row.lastAfterHours?.sessionColor() ?: Color(0xFF6B6B72),
             )
-            Text("Predictive analysis: ${recommendationLabel(result?.recommendation)}", color = color, fontWeight = FontWeight.Bold)
+            Text("Technical analysis: ${technicalLabel(result)}", color = color, fontWeight = FontWeight.Bold)
+            result?.historicalAsOf?.let { Text("Historical as of ${it.formatTimestamp()}; not a live setup.", fontSize = 13.sp) }
             Text("Projected ${horizon.label} range: ${priceRangeText(result)}", color = Color(0xFF3F3F45), fontSize = 13.sp)
             Text("${traderProfile.label}: ${TraderAdvicePolicy.evaluate(result, traderProfile).summary}", fontSize = 13.sp)
             Text(
@@ -817,11 +819,13 @@ private fun ConfirmationDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AnalysisDetail(row: StockRowState, traderProfile: TraderProfile, onBack: () -> Unit) {
+internal fun AnalysisDetail(row: StockRowState, traderProfile: TraderProfile, refreshing: Boolean,
+    onRefresh: () -> Unit, onBack: () -> Unit) {
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("${row.symbol} analysis") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            actions = { IconButton(onClick = onRefresh, enabled = !refreshing) { Icon(Icons.Default.Refresh, "Refresh analysis and profile guidance") } },
         )
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -829,6 +833,7 @@ private fun AnalysisDetail(row: StockRowState, traderProfile: TraderProfile, onB
                 val advice = TraderAdvicePolicy.evaluate(row.analysis, traderProfile)
                 DetailSection("Technical advice · ${traderProfile.label}", "${advice.summary}\n${advice.details}")
             }
+            item { ModelGuidanceSection(row, traderProfile) }
             if (row.analysis == null) {
                 item {
                     Text("Live data unavailable", style = MaterialTheme.typography.headlineLarge)
@@ -842,6 +847,7 @@ private fun AnalysisDetail(row: StockRowState, traderProfile: TraderProfile, onB
                 item { DetailSection("Predictive action and range", recommendationText(result)) }
                 item { DetailSection("Free local model review", modelReviewText(row, traderProfile)) }
                 item { DetailSection("Source", sourceText(result)) }
+                item { DetailSection("Saved prices and training", result.historySummary) }
                 item { DetailSection("Indicators", indicatorText(result)) }
                 item { DetailSection("Signal weights", signalText(result)) }
                 item { DetailSection("News research", newsText(result)) }
@@ -853,8 +859,21 @@ private fun AnalysisDetail(row: StockRowState, traderProfile: TraderProfile, onB
     }
 }
 
+@Composable
+internal fun ModelGuidanceSection(row: StockRowState, profile: TraderProfile) {
+    val review = row.modelReview?.takeIf { it.traderProfile == profile }
+    val text = when {
+        review != null && review.guidance.isNotBlank() -> "Model: ${review.model}\n${review.guidance}\nEducational guidance only; not personalized investment advice."
+        review != null -> "The model did not provide profile-specific guidance. Refresh to generate guidance for ${profile.label}."
+        row.modelError != null -> row.modelError
+        row.modelReview != null -> "The previous review belongs to another trader type. Refresh for ${profile.label}."
+        else -> "No model guidance yet. Enable a configured Ollama model in Settings and refresh. Technical guidance above remains available without a model."
+    }
+    DetailSection("Model guidance · ${profile.label}", text)
+}
+
 private fun modelReviewText(row: StockRowState, profile: TraderProfile): String = row.modelReview?.takeIf { it.traderProfile == profile }?.let { review ->
-    "Model: ${review.model}\nTrader type: ${review.traderProfile.label}\nRecommendation: ${review.recommendation}\nProjected range: ${String.format(Locale.US, "$%,.2f - $%,.2f", review.low, review.high)}\nRationale: ${review.rationale}\nThis secondary local-model review does not replace the validated technical baseline."
+    "Model: ${review.model}\nTrader type: ${review.traderProfile.label}\nRecommendation: ${review.recommendation}\nProjected range: ${String.format(Locale.US, "$%,.2f - $%,.2f", review.low, review.high)}\nRationale: ${review.rationale}\n${row.analysis?.historicalAsOf?.let { "HISTORICAL scenario as of $it; not a current target." } ?: "Evidence was current at refresh time."}\nThis secondary local-model review does not replace the validated technical baseline."
 } ?: row.modelError?.let { "$it. The validated technical baseline is retained." }
     ?: row.modelReview?.let { "The previous review belongs to another trader type. Refresh for the selected profile." }
     ?: "Disabled. Configure an Ollama server and installed free model in Settings."
@@ -866,6 +885,7 @@ private fun DetailHeader(result: AnalysisResult) {
         Text(directionLabel(result.direction), style = MaterialTheme.typography.headlineLarge, color = color)
         Text("Confidence ${result.confidence}%", color = color, fontWeight = FontWeight.Bold)
         Text("Probabilistic ${result.horizon.label} projection. Not financial advice.")
+        result.historicalAsOf?.let { Text("HISTORICAL as of ${it.formatTimestamp()}. Scenario only; not a current target.", fontWeight = FontWeight.Bold) }
     }
 }
 
@@ -879,6 +899,7 @@ private fun DetailSection(title: String, body: String) {
 }
 
 private fun sourceText(result: AnalysisResult) = buildString {
+    appendLine(result.historicalAsOf?.let { "Basis: HISTORICAL saved prices as of ${it.formatTimestamp()}; not live." } ?: "Basis: provider evidence validated at refresh.")
     appendLine("Provider: ${result.provider}")
     appendLine("Retrieved at: ${result.retrievedAt.formatTimestamp()}")
     appendLine("Latest source timestamp: ${result.lastDataTimestamp.formatTimestamp()}")
@@ -934,8 +955,12 @@ private fun priceRangeText(result: AnalysisResult?): String = result?.projectedP
     String.format(Locale.US, "$%,.2f - $%,.2f", range.low, range.high)
 } ?: "Unavailable"
 
+private fun technicalLabel(result: AnalysisResult?): String =
+    (if (result?.historicalAsOf != null) "HISTORICAL " else "") + recommendationLabel(result?.recommendation)
+
 private fun recommendationText(result: AnalysisResult) = buildString {
-    appendLine("Analysis: ${recommendationLabel(result.recommendation)}")
+    appendLine("Analysis: ${technicalLabel(result)}")
+    result.historicalAsOf?.let { appendLine("Scenario from ${it.formatTimestamp()}; not a current price target or live trade signal.") }
     appendLine("Projected ${result.horizon.label} price range: ${priceRangeText(result)}")
     append("The action follows the validated weighted signal score. The range estimates recent realized movement over the selected horizon and is not a guaranteed target or order price.")
 }
@@ -943,7 +968,7 @@ private fun recommendationText(result: AnalysisResult) = buildString {
 private fun holdingText(row: StockRowState): String {
     val quantity = row.quantity ?: return "No holding logged"
     val cost = row.averageCost?.let { " @ ${String.format(Locale.US, "$%,.2f", it)} avg" }.orEmpty()
-    val liveValue = row.analysis?.quote?.price?.let { price ->
+    val liveValue = row.analysis?.takeIf { it.historicalAsOf == null }?.quote?.price?.let { price ->
         val value = quantity * price
         val gainLoss = row.averageCost?.let { averageCost ->
             val gain = value - quantity * averageCost

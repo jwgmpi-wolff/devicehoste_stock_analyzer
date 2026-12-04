@@ -129,4 +129,6 @@ data class AnalysisResult(
     val warnings: List<String>,
     val reason: String,
     val news: NewsSentimentBatch? = null,
+    val historicalAsOf: Instant? = null,
+    val historySummary: String = "History coverage has not been checked. Refresh or backfill to collect completed prices.",
 )

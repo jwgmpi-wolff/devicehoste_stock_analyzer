@@ -15,6 +15,25 @@ public sealed class AnalysisService(HttpClient httpClient, string? finnhubApiKey
     public async Task<AnalysisResult> AnalyzeAsync(string symbol, HorizonDefinition horizon, CancellationToken cancellationToken)
     {
         var normalized = symbol.Trim().ToUpperInvariant();
+        var provider = useMarketstack ? MarketstackMarketDataProvider.Name : Provider;
+        AnalysisResult result;
+        try { result = await AnalyzeLiveAsync(normalized, horizon, cancellationToken); }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or JsonException)
+        {
+            var saved = history?.AnalyzeSaved(normalized, provider, horizon, DateTimeOffset.UtcNow,
+                $"Provider request failed ({error.GetType().Name}); current market evidence could not be validated.");
+            if (saved is not null) return saved;
+            throw;
+        }
+        if (result.Recommendation == Recommendation.Unavailable &&
+            history?.AnalyzeSaved(normalized, provider, horizon, DateTimeOffset.UtcNow, string.Join(" ", result.Warnings)) is { } historical)
+            return historical;
+        return result with { HistorySummary = history?.Describe(normalized, provider) ?? "History collection is not configured." };
+    }
+
+    private async Task<AnalysisResult> AnalyzeLiveAsync(string symbol, HorizonDefinition horizon, CancellationToken cancellationToken)
+    {
+        var normalized = symbol.Trim().ToUpperInvariant();
         if (useMarketstack)
         {
             if (!horizon.IsDaily) throw new InvalidOperationException("Marketstack EOD supports 1/5/10-day horizons, not intraday predictions.");
@@ -25,14 +44,21 @@ public sealed class AnalysisService(HttpClient httpClient, string? finnhubApiKey
         var quoteRequest = GetQuoteAsync(normalized, cancellationToken);
         var candlesRequest = GetCandlesAsync(normalized, horizon, cancellationToken);
         var newsRequest = GetNewsAsync(normalized, cancellationToken);
-        await Task.WhenAll(quoteRequest, candlesRequest);
-        var quote = await quoteRequest;
+        Quote? quote;
+        string? quoteWarning = null;
+        try { await Task.WhenAll(quoteRequest, candlesRequest); quote = await quoteRequest; }
+        catch (Exception error) when (candlesRequest.IsCompletedSuccessfully &&
+                                     error is HttpRequestException or InvalidOperationException or JsonException)
+        {
+            quote = null;
+            quoteWarning = $"Live quote unavailable: {error.Message}. Completed candles were retained.";
+        }
         var candles = await candlesRequest;
         NewsSentimentBatch? news = null;
         string? newsWarning = null;
         try { news = await newsRequest; }
         catch (Exception error) { newsWarning = error.Message; }
-        var snapshot = new MarketSnapshot(normalized, Provider, DateTimeOffset.UtcNow, horizon.CandleIntervalMinutes, quote, candles, news, newsWarning);
+        var snapshot = new MarketSnapshot(normalized, Provider, DateTimeOffset.UtcNow, horizon.CandleIntervalMinutes, quote, candles, news, newsWarning, quoteWarning);
         history?.Save(snapshot);
         return new StockAnalyzerEngine().Analyze(snapshot, horizon);
     }

@@ -189,6 +189,8 @@
 
                         <TextBlock Text="Profile-specific technical guidance" FontSize="16" FontWeight="SemiBold"/>
                         <TextBlock Text="{Binding AdviceDetails}" Foreground="#3F3F45" TextWrapping="Wrap" Margin="0,4,0,14"/>
+                        <TextBlock Text="Model guidance for selected profile" FontSize="16" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding ModelDetails}" Foreground="{Binding ModelBrush}" TextWrapping="Wrap" Margin="0,4,0,14"/>
                         <TextBlock Text="Technical action" FontSize="16" FontWeight="SemiBold"/>
                         <TextBlock Text="{Binding TechnicalSummary}" Foreground="{Binding TechnicalBrush}" FontWeight="Bold" TextWrapping="Wrap" Margin="0,4,0,14"/>
 
@@ -204,8 +206,8 @@
                         <TextBlock Text="News research" FontSize="16" FontWeight="SemiBold"/>
                         <TextBlock Text="{Binding NewsDetails}" Foreground="#3F3F45" TextWrapping="Wrap" Margin="0,4,0,14"/>
 
-                        <TextBlock Text="Free local model review" FontSize="16" FontWeight="SemiBold"/>
-                        <TextBlock Text="{Binding ModelDetails}" Foreground="{Binding ModelBrush}" TextWrapping="Wrap" Margin="0,4,0,14"/>
+                        <TextBlock Text="Saved prices and training" FontSize="16" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding HistoryDetails}" Foreground="#3F3F45" TextWrapping="Wrap" Margin="0,4,0,14"/>
 
                         <TextBlock Text="Gaps and limitations" FontSize="16" FontWeight="SemiBold"/>
                         <TextBlock Text="{Binding WarningDetails}" Foreground="#3F3F45" TextWrapping="Wrap" Margin="0,4,0,14"/>

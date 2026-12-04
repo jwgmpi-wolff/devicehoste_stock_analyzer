@@ -1,5 +1,9 @@
 package com.wolffentp.stockanalyzer.ui
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -10,8 +14,19 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.wolffentp.stockanalyzer.data.DataStoreModelSettingsStore
 import com.wolffentp.stockanalyzer.data.ModelSettings
+import com.wolffentp.stockanalyzer.data.ModelReview
+import com.wolffentp.stockanalyzer.domain.Recommendation
+import com.wolffentp.stockanalyzer.domain.Candle
+import com.wolffentp.stockanalyzer.domain.Horizon
+import com.wolffentp.stockanalyzer.domain.MarketSnapshot
+import com.wolffentp.stockanalyzer.domain.Quote
+import com.wolffentp.stockanalyzer.domain.StockMovementAnalyzer
+import java.time.Instant
 import com.wolffentp.stockanalyzer.domain.TraderProfile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -58,6 +73,46 @@ class TraderProfileUiTest {
                 val settings = ModelSettings(model = "isolated-fixture", traderProfile = profile)
                 store.save(settings)
                 assertEquals(settings, DataStoreModelSettingsStore(context).settings.first())
+            }
+
+            @Test
+            fun expandedModelGuidanceShowsGeneratedTextAndRejectsAnOldProfile() {
+                val profile = mutableStateOf(TraderProfile.NEAR_RETIREMENT)
+                val guidance = "Review drawdown risk and confirm the daily trend before considering action."
+                val row = StockRowState("TEST", modelReview = ModelReview(Recommendation.HOLD, 95.0, 105.0, "Fixture.",
+                    "isolated-fixture", TraderProfile.NEAR_RETIREMENT, guidance))
+                compose.setContent { MaterialTheme { ModelGuidanceSection(row, profile.value) } }
+                compose.onNodeWithText("Model guidance · Near-retirement investor").assertIsDisplayed()
+                compose.onNodeWithText(guidance, substring = true).assertIsDisplayed()
+                compose.runOnIdle { profile.value = TraderProfile.DAY_TRADER }
+                compose.onNodeWithText(guidance, substring = true).assertDoesNotExist()
+                compose.onNodeWithText("Refresh for Day trader.", substring = true).assertIsDisplayed()
+            }
+
+            @Test
+            fun historicalTableAdviceOpensDetailsWithSelectedProfileModelGuidance() {
+                val at = Instant.parse("2025-01-02T15:00:00Z")
+                val candles = (0 until 30).map { index ->
+                    Candle(at.minusSeconds((30L - index) * 60), 100.0 + index, 101.0 + index, 99.0 + index, 100.0 + index, 1000)
+                }
+                val analysis = StockMovementAnalyzer().analyze(
+                    MarketSnapshot("TEST", "Isolated fixture", at, 1, Quote("TEST", 129.0, at, "Isolated fixture"), candles), Horizon.TEN, at)
+                    .copy(historicalAsOf = at)
+                val guidance = "Day trader: this saved-price scenario requires fresh-price confirmation."
+                val row = StockRowState("TEST", analysis = analysis, modelReview = ModelReview(Recommendation.HOLD, 120.0, 135.0,
+                    "Fixture.", "isolated-fixture", TraderProfile.DAY_TRADER, guidance))
+                compose.setContent {
+                    var selected by rememberSaveable { mutableStateOf(false) }
+                    MaterialTheme {
+                        if (selected) AnalysisDetail(row, TraderProfile.DAY_TRADER, false, onRefresh = {}, onBack = { selected = false })
+                        else Box(Modifier.horizontalScroll(rememberScrollState())) {
+                            StockTable(listOf(row), TraderProfile.DAY_TRADER, onSelect = { selected = true }, modifier = Modifier.width(2200.dp))
+                        }
+                    }
+                }
+                compose.onNodeWithText("HISTORICAL BUY").performScrollTo().assertIsDisplayed().performClick()
+                compose.onNodeWithText("Model guidance · Day trader").assertIsDisplayed()
+                compose.onNodeWithText(guidance, substring = true).assertIsDisplayed()
             }
         }
     }

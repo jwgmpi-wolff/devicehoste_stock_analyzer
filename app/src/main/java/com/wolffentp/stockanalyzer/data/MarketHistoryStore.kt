@@ -1,11 +1,18 @@
 package com.wolffentp.stockanalyzer.data
 
 import com.wolffentp.stockanalyzer.domain.MarketSnapshot
+import com.wolffentp.stockanalyzer.domain.AnalysisResult
+import com.wolffentp.stockanalyzer.domain.Candle
+import com.wolffentp.stockanalyzer.domain.Horizon
+import com.wolffentp.stockanalyzer.domain.Quote
+import com.wolffentp.stockanalyzer.domain.Recommendation
+import com.wolffentp.stockanalyzer.domain.StockMovementAnalyzer
 import java.io.File
 import java.io.OutputStream
 import java.net.URI
 import java.net.URISyntaxException
 import java.time.Instant
+import java.time.Duration
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -76,10 +83,54 @@ class MarketHistoryStore(private val file: File) {
     }
 
     @Synchronized
-    fun context(symbol: String, intervalMinutes: Int, now: Instant): String =
+    fun context(symbol: String, intervalMinutes: Int, now: Instant, provider: String? = null): String =
         read().filter { it.symbol == symbol && it.kind == "candle" && it.intervalMinutes == intervalMinutes &&
-            Instant.parse(it.availableAt) <= now }
+            (provider == null || it.provider == provider) && Instant.parse(it.availableAt) <= now }
             .sortedBy { it.timestamp }.takeLast(30).joinToString("\n") { json.encodeToString(it) }
+
+    @Synchronized
+    fun describe(symbol: String, provider: String): String {
+        val candles = read().filter { it.kind == "candle" && it.symbol == symbol && it.provider == provider }
+        val first = candles.minOfOrNull { Instant.parse(it.timestamp) }
+        val last = candles.maxOfOrNull { Instant.parse(it.timestamp) }
+        return "Saved price history: $symbol ($provider)\n" +
+            "${candles.count { it.intervalMinutes == 1 }} one-minute bars; ${candles.count { it.intervalMinutes == 1440 }} daily bars.\n" +
+            "Source coverage: ${first ?: "none"} to ${last ?: "none"}.\n" +
+            "Completed OHLCV is retained for export and local training. Dataset readiness still requires sufficient consecutive samples and future labels. Refresh/backfill collects more; model predictions are not training labels."
+    }
+
+    @Synchronized
+    fun analyzeSaved(symbol: String, provider: String, horizon: Horizon, analyzer: StockMovementAnalyzer,
+        now: Instant, liveLimitation: String): AnalysisResult? {
+        val records = read().filter { it.kind == "candle" && it.symbol == symbol && it.provider == provider &&
+            it.intervalMinutes == horizon.candleIntervalMinutes && Instant.parse(it.availableAt) <= now &&
+            Instant.parse(it.collectedAt) <= now }.sortedBy { Instant.parse(it.timestamp) }
+        val groups = mutableListOf<MutableList<HistoryEntry>>()
+        for (entry in records) {
+            if (groups.isEmpty() || (!horizon.isDaily &&
+                Duration.between(Instant.parse(groups.last().last().timestamp), Instant.parse(entry.timestamp)) != Duration.ofMinutes(1))) {
+                groups.add(mutableListOf())
+            }
+            groups.last().add(entry)
+        }
+        for (group in groups.asReversed()) {
+            if (group.size < horizon.periods + 1) continue
+            val last = group.last()
+            val asOf = group.maxOf { Instant.parse(it.availableAt) }
+            val candles = group.map { Candle(Instant.parse(it.timestamp), requireNotNull(it.open), requireNotNull(it.high),
+                requireNotNull(it.low), requireNotNull(it.close), it.volume) }
+            val snapshot = MarketSnapshot(symbol, provider, group.maxOf { Instant.parse(it.collectedAt) },
+                horizon.candleIntervalMinutes, Quote(symbol, requireNotNull(last.close), asOf, provider), candles,
+                dataWarning = group.mapNotNull { it.coverageWarning }.distinct().takeIf { it.isNotEmpty() }?.joinToString(" "))
+            val result = analyzer.analyze(snapshot, horizon, asOf)
+            if (result.recommendation == Recommendation.UNAVAILABLE) continue
+            val notice = "HISTORICAL analysis as of $asOf from ${group.size} saved completed bars. Not live advice or an executable price. The projected ${horizon.label} range is a scenario from that date, not a current price target."
+            return result.copy(historicalAsOf = asOf, sourceAgeMinutes = Duration.between(result.lastDataTimestamp, now).toMinutes(),
+                warnings = listOf("Live analysis unavailable: $liveLimitation", notice) + result.warnings,
+                reason = "$notice ${result.reason}", historySummary = describe(symbol, provider))
+        }
+        return null
+    }
 
     private fun read(): List<HistoryEntry> = if (!file.exists()) emptyList() else file.useLines { lines ->
         lines.map { json.decodeFromString<HistoryEntry>(it) }.toList()

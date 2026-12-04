@@ -25,6 +25,7 @@ data class ModelReview(
     val rationale: String,
     val model: String,
     val traderProfile: TraderProfile = TraderProfile.DAY_TRADER,
+    val guidance: String = "",
 )
 
 class OllamaModelAnalysisProvider(
@@ -57,13 +58,14 @@ class OllamaModelAnalysisProvider(
         require(settings.enabled && settings.endpoint.isNotBlank() && settings.model.isNotBlank())
         require(result.recommendation != Recommendation.UNAVAILABLE) { "Validated analysis unavailable" }
         val promptTime = clock()
-        val freshnessMinutes = MarketHoursPolicy.effectiveFreshnessMinutes(result.horizon, promptTime)
+        val evidenceTime = result.historicalAsOf ?: promptTime
+        val freshnessMinutes = MarketHoursPolicy.effectiveFreshnessMinutes(result.horizon, evidenceTime)
         val latestTimestamp = result.lastDataTimestamp ?: error("Validated market timestamp unavailable")
-        require(!latestTimestamp.isAfter(promptTime) && Duration.between(latestTimestamp, promptTime) <= Duration.ofMinutes(freshnessMinutes)) {
+        require(!latestTimestamp.isAfter(evidenceTime) && Duration.between(latestTimestamp, evidenceTime) <= Duration.ofMinutes(freshnessMinutes)) {
             "Validated analysis is no longer current"
         }
         val quote = result.quote ?: error("Validated quote unavailable")
-        require(!quote.timestamp.isAfter(promptTime) && Duration.between(quote.timestamp, promptTime) <= Duration.ofMinutes(freshnessMinutes)) {
+        require(!quote.timestamp.isAfter(evidenceTime) && Duration.between(quote.timestamp, evidenceTime) <= Duration.ofMinutes(freshnessMinutes)) {
             "Validated quote is no longer current"
         }
         val advice = TraderAdvicePolicy.evaluate(result, settings.traderProfile, promptTime)
@@ -80,13 +82,14 @@ class OllamaModelAnalysisProvider(
             .take(8)
             .joinToString("\n") { "- ${it.publishedAt}: ${it.headline} (${it.source})" }
         val prompt = """
-            You are reviewing a current validated stock-analysis snapshot. Use only the timestamped evidence below and no prior model knowledge. Do not invent prices, events, or fundamentals.
-            Return JSON only: {"recommendation":"BUY|SELL|HOLD","low":number,"high":number,"rationale":"plain text under 280 characters"}.
+            You are reviewing a validated technical snapshot. Use only the timestamped evidence below and no prior model knowledge. Do not invent prices, events, or fundamentals.
+            Return JSON only: {"recommendation":"BUY|SELL|HOLD","low":number,"high":number,"rationale":"plain text under 280 characters","guidance":"profile-specific educational guidance, 1-1200 characters"}.
             Symbol: ${result.symbol}
             Horizon: ${result.horizon.label}
+            Analysis basis: ${result.historicalAsOf?.let { "HISTORICAL as of $it. Not live advice. Projected ranges are scenarios from that date, not current targets." } ?: "Current validated market evidence"}
             Analysis refreshed at: ${result.retrievedAt}
             Latest market timestamp: $latestTimestamp
-            Current price: ${quote.price}
+            Reference price: ${quote.price}
             Technical baseline: ${result.recommendation}
             Technical projected range: ${result.projectedPriceRange?.low} to ${result.projectedPriceRange?.high}
             Confidence: ${result.confidence}%
@@ -94,6 +97,7 @@ class OllamaModelAnalysisProvider(
             Profile-specific technical guidance:
             ${advice.details}
             Tailor the rationale to this profile's focus, but keep BUY/SELL/HOLD a technical classification only. Do not prescribe portfolio allocations, leverage, withdrawals, retirement income, or suitability. Do not promise capital safety or returns.
+            In guidance, explain the selected profile's timeframe and risk focus, evidence supporting the projection, and what would confirm or invalidate the setup. Use saved price history when provided, disclose missing history, and never claim training occurred. Historical scenarios require fresh-price confirmation before action.
             Planned session schedule:
             ${MarketHoursPolicy.SCHEDULE}
             Market behavior scenarios (possibilities, not observed evidence or reasons to change direction):
@@ -130,7 +134,9 @@ class OllamaModelAnalysisProvider(
         require(recommendation != Recommendation.UNAVAILABLE)
         require(parsed.low.isFinite() && parsed.high.isFinite() && parsed.low > 0.0 && parsed.low < parsed.high)
         require(parsed.low >= quote.price * 0.5 && parsed.high <= quote.price * 1.5) { "Ollama range failed validation" }
-        ModelReview(recommendation, parsed.low, parsed.high, parsed.rationale.trim().take(280), settings.model, settings.traderProfile)
+        val guidance = parsed.guidance.trim()
+        require(guidance.isNotBlank() && guidance.length <= 1200) { "Local model did not provide valid profile guidance (1-1200 characters). Refresh with a model that supports the requested JSON schema." }
+        ModelReview(recommendation, parsed.low, parsed.high, parsed.rationale.trim().take(280), settings.model, settings.traderProfile, guidance)
     }
 
     private companion object {
@@ -165,4 +171,5 @@ private data class OllamaReviewResponse(
     val low: Double,
     val high: Double,
     val rationale: String,
+    val guidance: String = "",
 )

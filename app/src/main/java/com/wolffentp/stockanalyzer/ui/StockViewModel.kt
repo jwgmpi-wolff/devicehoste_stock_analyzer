@@ -385,7 +385,7 @@ class StockViewModel @JvmOverloads constructor(
                     val refreshedRow = row.withRefreshedAnalysis(mergedAnalysis).withRetainedSessions(mergedAnalysis)
                     if (modelSettings.enabled && analysis.recommendation != com.wolffentp.stockanalyzer.domain.Recommendation.UNAVAILABLE) {
                         val historyContext = withContext(Dispatchers.IO) {
-                            history.context(row.symbol, horizon.candleIntervalMinutes, Instant.now())
+                            history.context(row.symbol, horizon.candleIntervalMinutes, mergedAnalysis.historicalAsOf ?: Instant.now(), mergedAnalysis.provider)
                         }
                         runCatching { modelProvider.analyze(mergedAnalysis, modelSettings, historyContext) }
                             .fold(
@@ -437,7 +437,7 @@ class StockViewModel @JvmOverloads constructor(
                     }
                 }
                 mutableState.update { it.copy(historyStatus = if (failures.isEmpty())
-                    "Backfilled ${symbols.size} symbols. Export history to the Windows trainer. News history is limited to observed events."
+                    "Backfilled ${symbols.size} symbols. Refresh to update advice and coverage, or export history to the Windows trainer. News history is limited to observed events."
                     else failures.joinToString(" ")) }
             } finally { mutableState.update { it.copy(historyBusy = false) } }
         }
@@ -552,6 +552,7 @@ internal fun AnalysisResult.withExtendedSessionFallback(
     retainedOvernight: StoredSessionSnapshot? = null,
     retainedAfterHours: StoredSessionSnapshot? = null,
 ): AnalysisResult {
+    if (historicalAsOf != null) return this
     val currentQuote = quote ?: return this
     val previousQuote = previous?.quote
 
@@ -621,8 +622,8 @@ private fun com.wolffentp.stockanalyzer.domain.Quote.sessionValues(
 }
 
 private fun StockRowState.withRefreshedAnalysis(refreshedAnalysis: AnalysisResult): StockRowState {
-    val previousQuote = analysis?.quote
-    val refreshedQuote = refreshedAnalysis.quote
+    val previousQuote = analysis?.takeIf { it.historicalAsOf == null }?.quote
+    val refreshedQuote = refreshedAnalysis.takeIf { it.historicalAsOf == null }?.quote
     return copy(
         analysis = refreshedAnalysis,
         priceFlashArgb = changeFlashArgb(previousQuote?.price, refreshedQuote?.price),

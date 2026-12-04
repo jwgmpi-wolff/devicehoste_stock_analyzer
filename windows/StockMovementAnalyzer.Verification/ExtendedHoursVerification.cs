@@ -84,7 +84,7 @@ internal static class ExtendedHoursVerification
             Require(prompt.Contains("maintenance break 5-6 PM") && prompt.Contains("possibilities, not observed evidence") &&
                     prompt.Contains("Institutional execution") && prompt.Contains("liquidity and spreads are unmeasured"),
                 "Local reviews must receive the planned schedule, all behavioral scenarios, and actual analysis limitations.");
-            return Json(JsonSerializer.Serialize(new { response = """{"recommendation":"HOLD","low":120,"high":135,"rationale":"Test fixture."}""" }));
+            return Json(JsonSerializer.Serialize(new { response = """{"recommendation":"HOLD","low":120,"high":135,"rationale":"Test fixture.","guidance":"Day trader: confirm the setup with fresh evidence and review liquidity risk."}""" }));
         });
         using var modelHttp = new HttpClient(modelHandler);
         var ollama = new OllamaClient(modelHttp, () => modelNow);

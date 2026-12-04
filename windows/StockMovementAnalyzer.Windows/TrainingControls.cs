@@ -219,7 +219,8 @@ public partial class MainWindow
                 }
                 catch (Exception error) { failures.Add($"{symbol}: {error.Message}"); }
             }
-            UpdateTrainingStatus(failures.Count == 0 ? $"Backfill completed for {symbols.Count} symbols." : string.Join(" ", failures));
+            UpdateTrainingStatus((failures.Count == 0 ? $"Backfill completed for {symbols.Count} symbols." : string.Join(" ", failures)) +
+                " Refresh all to update technical advice and saved-history coverage.");
         }
         finally { historyBusy = false; }
     }

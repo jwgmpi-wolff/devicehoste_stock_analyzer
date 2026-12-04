@@ -10,9 +10,14 @@ import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import org.junit.Test
 
 class MarketAnalysisRepositoryTest {
+    @get:Rule val temporary = TemporaryFolder()
     private val now = Instant.parse("2026-08-11T15:00:00Z")
 
     @Test
@@ -42,7 +47,35 @@ class MarketAnalysisRepositoryTest {
         assertEquals(129_600, provider.requestedRange)
     }
 
-    private class TestProvider(private val latest: Instant) : MarketDataProvider {
+    @Test
+    fun stalePricesProduceHistoricalAdviceAndFreshPricesRemainPreferred() = runBlocking {
+        val history = MarketHistoryStore(temporary.newFile())
+        val historical = MarketAnalysisRepository(TestProvider(now.minusSeconds(2 * 86400)), clock = { now }, history = history)
+            .analyze("MSFT", Horizon.TEN)
+        assertNotNull(historical.historicalAsOf)
+        assertNotNull(historical.projectedPriceRange)
+        assertTrue(historical.historySummary.contains("29 one-minute bars"))
+        val fresh = MarketAnalysisRepository(TestProvider(now.minusSeconds(60)), clock = { now }, history = history)
+            .analyze("MSFT", Horizon.TEN)
+        assertNull(fresh.historicalAsOf)
+        assertEquals(129.0, fresh.quote!!.price, 0.0)
+    }
+
+    @Test
+    fun missingQuoteStillCollectsCandlesAndUsesThemForHistoricalAnalysis() = runBlocking {
+        val history = MarketHistoryStore(temporary.newFile())
+        val provider = object : TestProvider(now.minusSeconds(60)) {
+            override suspend fun getQuote(symbol: String): Quote = throw MarketDataException.NoInternet()
+        }
+        val result = MarketAnalysisRepository(provider, clock = { now }, history = history).analyze("MSFT", Horizon.TEN)
+        assertNotNull(result.historicalAsOf)
+        assertNotNull(result.projectedPriceRange)
+        assertTrue(provider.candlesCalled)
+        assertTrue(result.warnings.any { it.contains("No internet") })
+        assertTrue(history.describe("MSFT", provider.displayName).contains("29 one-minute bars"))
+    }
+
+    private open class TestProvider(private val latest: Instant) : MarketDataProvider {
         override val displayName = "Mock provider (test only)"
         var quoteCalled = false
         var candlesCalled = false

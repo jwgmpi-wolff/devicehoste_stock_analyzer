@@ -367,6 +367,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             var analyzer = CreateAnalysisService(provider);
             var ollama = new OllamaClient(httpClient, history: history);
             var available = 0;
+            var historical = 0;
             var errors = new List<string>();
             var reviews = new List<(StockRow Row, AnalysisResult Analysis)>();
             var selectedReviewModel = SelectedModel;
@@ -380,7 +381,12 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                     var analysis = await analyzer.AnalyzeAsync(row.Symbol, horizon, lifetime.Token);
                     row.SetTraderProfile(SelectedTraderProfile);
                     row.ApplyTechnical(analysis);
-                    if (analysis.Quote is { Price: > 0 } quote && double.IsFinite(quote.Price))
+                    if (analysis.HistoricalAsOf is not null)
+                    {
+                        historical++;
+                        errors.Add($"{row.Symbol}: {analysis.Warnings[0]} Historical analysis is available.");
+                    }
+                    else if (analysis.Quote is { Price: > 0 } quote && double.IsFinite(quote.Price))
                         available++;
                     else
                         errors.Add($"{row.Symbol}: no usable price. {string.Join(" ", analysis.Warnings)}");
@@ -405,6 +411,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 }
             }
             var summary = DescribePriceRefresh(provider, available, errors.Count);
+            if (historical > 0) summary += $" {historical} stock(s) have labeled historical analysis, not live quotes.";
             RefreshDetails = $"{provider}; collected {DateTimeOffset.Now:g}\n{summary}\n" +
                 (errors.Count == 0 ? "No price-request failures." : string.Join("\n", errors));
             Status = summary;
@@ -496,6 +503,7 @@ public sealed class StockRow(
     private AnalysisResult? lastAnalysis;
     private TraderProfile traderProfile = TraderProfile.DayTrader;
     private string adviceSummary = "Wait for validated evidence", adviceDetails = TraderAdvicePolicy.Disclaimer;
+    private string historyDetails = "History coverage has not been checked. Refresh or backfill to collect completed prices.";
     private Brush technicalBrush = DirectionBrushes.Neutral, overnightBrush = DirectionBrushes.Neutral, preMarketBrush = DirectionBrushes.Neutral, modelBrush = DirectionBrushes.Neutral;
     private Brush priceFlashBrush = DirectionBrushes.Transparent, overnightFlashBrush = DirectionBrushes.Transparent, preMarketFlashBrush = DirectionBrushes.Transparent, afterHoursFlashBrush = DirectionBrushes.Transparent;
     private double? currentPrice, previousPrice, previousOvernightPrice, previousPreMarketPrice, previousAfterHoursPrice;
@@ -532,6 +540,7 @@ public sealed class StockRow(
     public string FinalReason { get => finalReason; private set => Set(ref finalReason, value); }
     public string AdviceSummary { get => adviceSummary; private set => Set(ref adviceSummary, value); }
     public string AdviceDetails { get => adviceDetails; private set => Set(ref adviceDetails, value); }
+    public string HistoryDetails { get => historyDetails; private set => Set(ref historyDetails, value); }
     public Brush TechnicalBrush { get => technicalBrush; private set => Set(ref technicalBrush, value); }
     public Brush OvernightBrush { get => overnightBrush; private set => Set(ref overnightBrush, value); }
     public Brush PreMarketBrush { get => preMarketBrush; private set => Set(ref preMarketBrush, value); }
@@ -567,7 +576,9 @@ public sealed class StockRow(
 
     public void ApplyTechnical(AnalysisResult value)
     {
+        if (value.HistoricalAsOf is not null) ResetFlashes();
         lastAnalysis = value;
+        HistoryDetails = value.HistorySummary;
         UpdateAdvice();
         decimal? change = value.Quote is { } quote && previousPrice is double previousQuotePrice &&
                           previousPriceProvider == quote.Provider &&
@@ -584,8 +595,9 @@ public sealed class StockRow(
         UpdateFlash(overnight?.Price, ref previousOvernightPrice, brush => OvernightFlashBrush = brush);
         UpdateFlash(SessionFlashValue(value.Quote, value.Quote?.PreMarketPrice, value.Quote?.PreMarketChange), ref previousPreMarketPrice, brush => PreMarketFlashBrush = brush);
         UpdateFlash(afterHours?.Price, ref previousAfterHoursPrice, brush => AfterHoursFlashBrush = brush);
-        Price = value.Quote?.Price.ToString("C2") ?? "Unavailable";
-        currentPrice = value.Quote?.Price;
+        if (value.HistoricalAsOf is not null) ResetFlashes();
+        Price = value.Quote is { } reference ? reference.Price.ToString("C2") + (value.HistoricalAsOf is null ? "" : " (saved)") : "Unavailable";
+        currentPrice = value.HistoricalAsOf is null ? value.Quote?.Price : null;
         UpdateHoldingMetrics();
         ExtendedSession = ExtendedSessionSummary(value.Quote, afterHours);
         OvernightGrid = SessionGridText(overnight?.Price, overnight?.Change, overnight?.Percent, null);
@@ -594,13 +606,14 @@ public sealed class StockRow(
         PreMarketBrush = DirectionBrushes.ForPreMarketChange(value.Quote?.PreMarketChange ??
             (value.Quote?.PreMarketPrice is double pre && value.Quote?.Price is double baseline ? pre - baseline : null));
         AfterHoursGrid = SessionGridText(afterHours?.Price, afterHours?.Change, afterHours?.Percent, null);
-        Technical = value.Recommendation.ToString().ToUpperInvariant();
+        Technical = (value.HistoricalAsOf is null ? "" : "HISTORICAL ") + value.Recommendation.ToString().ToUpperInvariant();
         TechnicalRange = value.ProjectedPriceRange is null ? "Unavailable" : $"{value.ProjectedPriceRange.Low:C2} - {value.ProjectedPriceRange.High:C2}";
         Confidence = $"{value.Confidence}%";
         TechnicalBrush = DirectionBrushes.For(value.Direction);
         ModelRationale = value.Reason;
         TechnicalSummary = $"{Technical} · {TechnicalRange} · Confidence {Confidence}";
-        SourceDetails = $"Provider: {value.Provider}\nRetrieved: {value.RetrievedAt.LocalDateTime:g}\nLatest source: {value.LastDataTimestamp?.LocalDateTime:g}\nSource age: {value.SourceAgeMinutes?.ToString() ?? "Unavailable"} minutes\nCandle interval: {value.CandleIntervalMinutes} minute(s)\nLast overnight: {OvernightGrid}\nPre/After market: {ExtendedSession}\nLatest quote: {Price}";
+        var basis = value.HistoricalAsOf is { } asOf ? $"HISTORICAL as of {asOf:O}; not live. Range is a scenario from that date." : "Provider evidence validated at refresh.";
+        SourceDetails = $"Basis: {basis}\nProvider: {value.Provider}\nRetrieved: {value.RetrievedAt.LocalDateTime:g}\nLatest source: {value.LastDataTimestamp?.LocalDateTime:g}\nSource age: {value.SourceAgeMinutes?.ToString() ?? "Unavailable"} minutes\nCandle interval: {value.CandleIntervalMinutes} minute(s)\nLast overnight: {OvernightGrid}\nPre/After market: {ExtendedSession}\nReference price: {Price}";
         IndicatorDetails = value.Indicators is null ? "Indicators were not calculated because live-data validation failed." :
             $"Momentum: {Display(value.Indicators.MomentumPercent)}%\nShort moving average: {Display(value.Indicators.ShortMovingAverage)}\nLong moving average: {Display(value.Indicators.LongMovingAverage)}\nRelative volume: {Display(value.Indicators.RelativeVolume)}\nRSI: {Display(value.Indicators.Rsi)}\nMACD: {Display(value.Indicators.Macd)}\nVWAP: {Display(value.Indicators.Vwap)}\nFresh news sentiment: {Display(value.Indicators.SentimentAverage)}";
         RelativeVolume = value.Indicators?.RelativeVolume is double volume ? $"{volume:F2}x" : "Unavailable";
@@ -618,7 +631,7 @@ public sealed class StockRow(
         ModelResult = $"{value.Recommendation} {value.Low:C2}-{value.High:C2}";
         ModelBrush = DirectionBrushes.For(value.Recommendation);
         ModelRationale = value.Rationale;
-        ModelDetails = $"Model: {model}\nTrader type: {TraderAdvicePolicy.Label(value.TraderProfile)}\nRecommendation: {value.Recommendation}\nProjected range: {value.Low:C2} - {value.High:C2}\nRationale: {value.Rationale}\nOnly evidence current at refresh time was supplied. This secondary local-model review does not replace the validated technical baseline.";
+        ModelDetails = $"Model: {model}\nTrader type: {TraderAdvicePolicy.Label(value.TraderProfile)}\nGuidance: {value.Guidance}\nRecommendation: {value.Recommendation}\nProjected range: {value.Low:C2} - {value.High:C2}\nRationale: {value.Rationale}\n{(lastAnalysis?.HistoricalAsOf is { } asOf ? $"HISTORICAL scenario as of {asOf:O}; not live advice or a current target." : "Evidence was current at refresh time.")} This secondary review does not replace the technical baseline. Educational guidance only; not personalized investment advice.";
     }
     public void ApplyModelError(string message)
     { ModelResult = "Unavailable"; ModelBrush = DirectionBrushes.Neutral; ModelRationale = message; ModelDetails = message; }

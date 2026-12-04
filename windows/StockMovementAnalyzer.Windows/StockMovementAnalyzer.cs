@@ -84,7 +84,9 @@ public sealed record AnalysisResult(
     ProjectedPriceRange? ProjectedPriceRange,
     IReadOnlyList<string> Warnings,
     string Reason,
-    NewsSentimentBatch? News = null);
+    NewsSentimentBatch? News = null,
+    DateTimeOffset? HistoricalAsOf = null,
+    string HistorySummary = "History coverage has not been checked. Refresh or backfill to collect completed prices.");
 
 public sealed class StockAnalyzerEngine(double positiveThreshold = 0.2, double negativeThreshold = -0.2)
 {

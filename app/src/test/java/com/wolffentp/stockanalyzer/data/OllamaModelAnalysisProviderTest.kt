@@ -30,11 +30,12 @@ class OllamaModelAnalysisProviderTest {
     @Test
     fun acceptsBoundedStructuredFreeModelReview() {
         runBlocking {
-            server.enqueue(MockResponse().setBody("""{"response":"{\"recommendation\":\"BUY\",\"low\":95.0,\"high\":112.0,\"rationale\":\"Signals align.\"}"}"""))
+            server.enqueue(MockResponse().setBody("""{"response":"{\"recommendation\":\"BUY\",\"low\":95.0,\"high\":112.0,\"rationale\":\"Signals align.\",\"guidance\":\"Day trader: confirm the intraday setup and reassess if momentum fades.\"}"}"""))
             val review = provider().analyze(result(), settings())
             assertEquals(Recommendation.BUY, review.recommendation)
             assertEquals("qwen3:4b", review.model)
             assertEquals(95.0, review.low, 0.0)
+            assertTrue(review.guidance.startsWith("Day trader:"))
         }
     }
 
@@ -51,7 +52,7 @@ class OllamaModelAnalysisProviderTest {
     @Test
     fun sendsOnlyNewsCurrentAtModelCallTime() {
         runBlocking {
-            server.enqueue(MockResponse().setBody("""{"response":"{\"recommendation\":\"HOLD\",\"low\":95.0,\"high\":105.0,\"rationale\":\"Current evidence is mixed.\"}"}"""))
+            server.enqueue(MockResponse().setBody("""{"response":"{\"recommendation\":\"HOLD\",\"low\":95.0,\"high\":105.0,\"rationale\":\"Current evidence is mixed.\",\"guidance\":\"Day trader: wait for confirmation and review downside risk.\"}"}"""))
             provider().analyze(result(withNews = true), settings())
             val body = server.takeRequest().body.readUtf8()
             assertTrue(body.contains("Current headline"))
@@ -91,11 +92,12 @@ class OllamaModelAnalysisProviderTest {
     fun sendsSelectedProfileFocusAndStampsEveryReturnedReview() {
         runBlocking {
             for (profile in TraderProfile.entries) {
-                server.enqueue(MockResponse().setBody("""{"response":"{\"recommendation\":\"HOLD\",\"low\":95.0,\"high\":105.0,\"rationale\":\"Isolated fixture.\"}"}"""))
+                server.enqueue(MockResponse().setBody("""{"response":"{\"recommendation\":\"HOLD\",\"low\":95.0,\"high\":105.0,\"rationale\":\"Isolated fixture.\",\"guidance\":\"${profile.label}: review the observed trend and confirm against fresh prices.\"}"}"""))
                 val analysis = result().copy(horizon = if (profile.requiresDaily) Horizon.FIVE_DAYS else Horizon.TEN)
                 val review = provider().analyze(analysis, settings().copy(traderProfile = profile))
                 val prompt = server.takeRequest().body.readUtf8()
                 assertEquals(profile, review.traderProfile)
+                assertTrue(review.guidance.startsWith(profile.label))
                 assertTrue(prompt.contains(profile.label))
                 assertTrue(prompt.contains(profile.focus))
                 assertTrue(prompt.contains("Do not prescribe portfolio allocations"))
@@ -113,6 +115,30 @@ class OllamaModelAnalysisProviderTest {
             }
         }
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun rejectsMissingBlankOrOversizedProfileGuidance() {
+        for (guidance in listOf(null, "", "x".repeat(1201))) {
+            val field = guidance?.let { ",\\\"guidance\\\":\\\"$it\\\"" }.orEmpty()
+            server.enqueue(MockResponse().setBody("""{"response":"{\"recommendation\":\"HOLD\",\"low\":95.0,\"high\":105.0,\"rationale\":\"Fixture.\"$field}"}"""))
+            val error = assertThrows(IllegalArgumentException::class.java) {
+                runBlocking { provider().analyze(result(), settings()) }
+            }
+            assertTrue(error.message!!.contains("profile guidance"))
+        }
+    }
+
+    @Test
+    fun historicalModelReviewIsExplicitlyLabeledAndStillProfileSpecific() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"response":"{\"recommendation\":\"HOLD\",\"low\":95.0,\"high\":105.0,\"rationale\":\"Historical fixture.\",\"guidance\":\"Day trader: this is a historical scenario; confirm with fresh prices.\"}"}"""))
+        val historical = result().copy(historicalAsOf = NOW)
+        val review = OllamaModelAnalysisProvider(clock = { NOW.plusSeconds(86400) }).analyze(historical, settings(), "Saved fixture history")
+        val request = server.takeRequest().body.readUtf8()
+        assertTrue(review.guidance.contains("historical scenario"))
+        assertTrue(request.contains("HISTORICAL as of"))
+        assertTrue(request.contains("not current targets"))
+        assertTrue(request.contains("Saved fixture history"))
     }
 
     private fun settings() = ModelSettings(true, server.url("/").toString(), "qwen3:4b")

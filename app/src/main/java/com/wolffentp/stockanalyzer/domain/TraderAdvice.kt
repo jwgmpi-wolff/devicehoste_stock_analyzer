@@ -22,12 +22,13 @@ object TraderAdvicePolicy {
         if (result == null || result.recommendation == Recommendation.UNAVAILABLE) {
             return advice("Wait for validated evidence", "Current validated price analysis is unavailable. No profile-specific setup or local-model review is supported.")
         }
-        val freshness = Duration.ofMinutes(MarketHoursPolicy.effectiveFreshnessMinutes(result.horizon, now))
+        val evidenceTime = result.historicalAsOf ?: now
+        val freshness = Duration.ofMinutes(MarketHoursPolicy.effectiveFreshnessMinutes(result.horizon, evidenceTime))
         val timestamp = result.lastDataTimestamp
         val quote = result.quote
         if (timestamp == null || quote == null || !quote.price.isFinite() || quote.price <= 0 ||
-            quote.provider != result.provider || timestamp.isAfter(now) || quote.timestamp.isAfter(now) ||
-            Duration.between(timestamp, now) > freshness || Duration.between(quote.timestamp, now) > freshness
+            quote.provider != result.provider || evidenceTime.isAfter(now) || timestamp.isAfter(evidenceTime) || quote.timestamp.isAfter(evidenceTime) ||
+            Duration.between(timestamp, evidenceTime) > freshness || Duration.between(quote.timestamp, evidenceTime) > freshness
         ) return advice("Wait for fresh evidence", "The saved analysis or quote is stale, invalid, or future-dated. Refresh before evaluating this profile.")
         if (profile.requiresDaily != result.horizon.isDaily) {
             val required = if (profile.requiresDaily) "a 1/5/10-day horizon" else "a 10-60 minute horizon"
@@ -51,6 +52,7 @@ object TraderAdvicePolicy {
             TraderProfile.NEAR_RETIREMENT -> if (result.direction == Direction.DOWN) "Drawdown warning: review capital risk" else "Capital-preservation review"
         }
         val detail = buildList {
+            result.historicalAsOf?.let { add("HISTORICAL context as of $it. This is a saved-price scenario, not a live setup. Revalidate against fresh prices before considering action.") }
             add("Observed technical direction: ${result.direction.name} on ${result.horizon.label}; source $timestamp (${result.provider}).")
             if (extendedMomentum) add("RSI is at or above 70; extended momentum does not prove a reversal.")
             if (thinVolume) add("Latest volume is below half the recent baseline; thin-volume moves need caution.")
@@ -58,6 +60,6 @@ object TraderAdvicePolicy {
             if (result.indicators?.relativeVolume == null) add("Volume confirmation is unavailable; no volume or liquidity assumption was substituted.")
             if (profile == TraderProfile.NEAR_RETIREMENT) add("Review concentration and liquidity needs with a qualified adviser; no asset allocation, withdrawal rate, retirement-income projection, or safety guarantee is calculated.")
         }.joinToString("\n")
-        return advice(summary, detail, true)
+        return advice(if (result.historicalAsOf != null) "Historical: $summary" else summary, detail, true)
     }
 }
