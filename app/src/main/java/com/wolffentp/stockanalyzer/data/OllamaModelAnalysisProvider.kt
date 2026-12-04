@@ -3,6 +3,8 @@ package com.wolffentp.stockanalyzer.data
 import com.wolffentp.stockanalyzer.domain.AnalysisResult
 import com.wolffentp.stockanalyzer.domain.MarketHoursPolicy
 import com.wolffentp.stockanalyzer.domain.Recommendation
+import com.wolffentp.stockanalyzer.domain.TraderProfile
+import com.wolffentp.stockanalyzer.domain.TraderAdvicePolicy
 import java.io.IOException
 import java.time.Duration
 import java.time.Instant
@@ -22,6 +24,7 @@ data class ModelReview(
     val high: Double,
     val rationale: String,
     val model: String,
+    val traderProfile: TraderProfile = TraderProfile.DAY_TRADER,
 )
 
 class OllamaModelAnalysisProvider(
@@ -63,6 +66,8 @@ class OllamaModelAnalysisProvider(
         require(!quote.timestamp.isAfter(promptTime) && Duration.between(quote.timestamp, promptTime) <= Duration.ofMinutes(freshnessMinutes)) {
             "Validated quote is no longer current"
         }
+        val advice = TraderAdvicePolicy.evaluate(result, settings.traderProfile, promptTime)
+        require(advice.modelReviewAllowed) { advice.summary }
         val signals = result.signals.filter { it.contribution != null }.joinToString("\n") { signal ->
             "${signal.name}: value=${signal.value}, weight=${signal.weight}, contribution=${signal.contribution}"
         }
@@ -85,6 +90,10 @@ class OllamaModelAnalysisProvider(
             Technical baseline: ${result.recommendation}
             Technical projected range: ${result.projectedPriceRange?.low} to ${result.projectedPriceRange?.high}
             Confidence: ${result.confidence}%
+            Selected trader profile: ${settings.traderProfile.label}
+            Profile-specific technical guidance:
+            ${advice.details}
+            Tailor the rationale to this profile's focus, but keep BUY/SELL/HOLD a technical classification only. Do not prescribe portfolio allocations, leverage, withdrawals, retirement income, or suitability. Do not promise capital safety or returns.
             Planned session schedule:
             ${MarketHoursPolicy.SCHEDULE}
             Market behavior scenarios (possibilities, not observed evidence or reasons to change direction):
@@ -121,7 +130,7 @@ class OllamaModelAnalysisProvider(
         require(recommendation != Recommendation.UNAVAILABLE)
         require(parsed.low.isFinite() && parsed.high.isFinite() && parsed.low > 0.0 && parsed.low < parsed.high)
         require(parsed.low >= quote.price * 0.5 && parsed.high <= quote.price * 1.5) { "Ollama range failed validation" }
-        ModelReview(recommendation, parsed.low, parsed.high, parsed.rationale.trim().take(280), settings.model)
+        ModelReview(recommendation, parsed.low, parsed.high, parsed.rationale.trim().take(280), settings.model, settings.traderProfile)
     }
 
     private companion object {

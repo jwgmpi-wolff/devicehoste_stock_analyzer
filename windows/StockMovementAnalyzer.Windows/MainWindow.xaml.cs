@@ -30,6 +30,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private string marketDataProvider = "Yahoo Finance";
     private string marketstackApiKey = "";
     private bool useLocalModel = true;
+    private TraderProfile selectedTraderProfile = TraderProfile.DayTrader;
     private StockRow? selectedRow;
     private ProviderApiKey? selectedProviderKey;
     private LogsWindow? logsWindow;
@@ -48,6 +49,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         MarketstackApiKey = settings.MarketstackApiKey;
         MarketDataProvider = settings.MarketDataProvider;
         UseLocalModel = settings.UseLocalModel;
+        SelectedTraderProfile = settings.TraderProfile;
         foreach (var key in settings.ProviderApiKeys) ProviderApiKeys.Add(key);
         foreach (var row in settings.Rows)
         {
@@ -107,6 +109,24 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     public ObservableCollection<string> EndpointOptions { get; } = [];
     public ObservableCollection<string> ModelOptions { get; } = [];
     public IReadOnlyList<HorizonDefinition> Horizons { get; } = HorizonDefinition.All;
+    public IReadOnlyList<TraderProfileOption> TraderProfiles => TraderAdvicePolicy.Profiles;
+    public TraderProfile SelectedTraderProfile
+    {
+        get => selectedTraderProfile;
+        set
+        {
+            if (selectedTraderProfile == value) return;
+            Set(ref selectedTraderProfile, value);
+            foreach (var row in Rows) row.SetTraderProfile(value);
+            if (!IsLoaded) return;
+            try { Save(); Status = $"Trader type saved: {TraderAdvicePolicy.Label(value)}. Refresh for a new local-model review."; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Status = "Could not save trader type. The current selection is not persisted.";
+                MessageBox.Show(this, Status, "Trader type", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+    }
     public IReadOnlyList<string> MarketDataProviders { get; } = ["Yahoo Finance", "Finnhub", "Marketstack"];
     public IReadOnlyList<HorizonDefinition> AvailableHorizons => MarketDataProvider == "Marketstack"
         ? Horizons.Where(horizon => horizon.IsDaily).ToList() : Horizons;
@@ -340,6 +360,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         isRefreshing = true;
         var provider = MarketDataProvider;
         var horizon = SelectedHorizon;
+        var reviewProfile = SelectedTraderProfile;
         Status = provider == "Marketstack" ? "Refreshing end-of-day evidence (not live quotes)" : "Refreshing live evidence";
         try
         {
@@ -357,6 +378,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 try
                 {
                     var analysis = await analyzer.AnalyzeAsync(row.Symbol, horizon, lifetime.Token);
+                    row.SetTraderProfile(SelectedTraderProfile);
                     row.ApplyTechnical(analysis);
                     if (analysis.Quote is { Price: > 0 } quote && double.IsFinite(quote.Price))
                         available++;
@@ -393,9 +415,10 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 Status = summary + " Local-model review running.";
                 foreach (var (row, analysis) in reviews)
                 {
-                    try { row.ApplyModel(await ollama.ReviewAsync(reviewEndpoint, reviewModel, analysis, lifetime.Token), reviewModel); }
+                    if (SelectedTraderProfile != reviewProfile) continue;
+                    try { row.ApplyModel(await ollama.ReviewAsync(reviewEndpoint, reviewModel, analysis, lifetime.Token, reviewProfile), reviewModel); }
                     catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { return; }
-                    catch (Exception error) { row.ApplyModelError($"{error.Message} Technical result retained."); }
+                    catch (Exception error) { if (SelectedTraderProfile == reviewProfile) row.ApplyModelError($"{error.Message} Technical result retained."); }
                 }
                 Status = summary;
             }
@@ -436,7 +459,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             row.LastAfterHoursChange,
             row.LastAfterHoursPercent,
             row.HoldingSource)).ToList())
-        { ProviderApiKeys = ProviderApiKeys.ToList(), MarketDataProvider = MarketDataProvider, MarketstackApiKey = MarketstackApiKey };
+        { ProviderApiKeys = ProviderApiKeys.ToList(), MarketDataProvider = MarketDataProvider, MarketstackApiKey = MarketstackApiKey, TraderProfile = SelectedTraderProfile };
 
     private static string NormalizeRequestedModel(string model)
     {
@@ -470,6 +493,9 @@ public sealed class StockRow(
     private string technicalSummary = "Analysis has not refreshed yet.", sourceDetails = "Not available.", indicatorDetails = "Not calculated.";
     private string signalDetails = "Not calculated.", newsDetails = "No news evidence loaded.", modelDetails = "Local model review pending.";
     private string warningDetails = "None reported.", finalReason = "Analysis has not refreshed yet.";
+    private AnalysisResult? lastAnalysis;
+    private TraderProfile traderProfile = TraderProfile.DayTrader;
+    private string adviceSummary = "Wait for validated evidence", adviceDetails = TraderAdvicePolicy.Disclaimer;
     private Brush technicalBrush = DirectionBrushes.Neutral, overnightBrush = DirectionBrushes.Neutral, preMarketBrush = DirectionBrushes.Neutral, modelBrush = DirectionBrushes.Neutral;
     private Brush priceFlashBrush = DirectionBrushes.Transparent, overnightFlashBrush = DirectionBrushes.Transparent, preMarketFlashBrush = DirectionBrushes.Transparent, afterHoursFlashBrush = DirectionBrushes.Transparent;
     private double? currentPrice, previousPrice, previousOvernightPrice, previousPreMarketPrice, previousAfterHoursPrice;
@@ -504,6 +530,8 @@ public sealed class StockRow(
     public string ModelDetails { get => modelDetails; private set => Set(ref modelDetails, value); }
     public string WarningDetails { get => warningDetails; private set => Set(ref warningDetails, value); }
     public string FinalReason { get => finalReason; private set => Set(ref finalReason, value); }
+    public string AdviceSummary { get => adviceSummary; private set => Set(ref adviceSummary, value); }
+    public string AdviceDetails { get => adviceDetails; private set => Set(ref adviceDetails, value); }
     public Brush TechnicalBrush { get => technicalBrush; private set => Set(ref technicalBrush, value); }
     public Brush OvernightBrush { get => overnightBrush; private set => Set(ref overnightBrush, value); }
     public Brush PreMarketBrush { get => preMarketBrush; private set => Set(ref preMarketBrush, value); }
@@ -522,8 +550,25 @@ public sealed class StockRow(
     public double? LastAfterHoursChange => lastAfterHours?.Change;
     public double? LastAfterHoursPercent => lastAfterHours?.Percent;
 
+    public void SetTraderProfile(TraderProfile profile)
+    {
+        if (traderProfile == profile) return;
+        traderProfile = profile;
+        UpdateAdvice();
+        ApplyModelError("Trader type changed; refresh for a review matching the selected profile.");
+    }
+
+    private void UpdateAdvice()
+    {
+        var advice = TraderAdvicePolicy.Evaluate(lastAnalysis, traderProfile);
+        AdviceSummary = advice.Summary;
+        AdviceDetails = $"{advice.Summary}\n{advice.Details}";
+    }
+
     public void ApplyTechnical(AnalysisResult value)
     {
+        lastAnalysis = value;
+        UpdateAdvice();
         decimal? change = value.Quote is { } quote && previousPrice is double previousQuotePrice &&
                           previousPriceProvider == quote.Provider &&
                           quote.Price > 0 && quote.Price < (double)decimal.MaxValue &&
@@ -569,15 +614,18 @@ public sealed class StockRow(
     }
     public void ApplyModel(ModelReview value, string model)
     {
+        if (value.TraderProfile != traderProfile) return;
         ModelResult = $"{value.Recommendation} {value.Low:C2}-{value.High:C2}";
         ModelBrush = DirectionBrushes.For(value.Recommendation);
         ModelRationale = value.Rationale;
-        ModelDetails = $"Model: {model}\nRecommendation: {value.Recommendation}\nProjected range: {value.Low:C2} - {value.High:C2}\nRationale: {value.Rationale}\nOnly evidence current at refresh time was supplied. This secondary local-model review does not replace the validated technical baseline.";
+        ModelDetails = $"Model: {model}\nTrader type: {TraderAdvicePolicy.Label(value.TraderProfile)}\nRecommendation: {value.Recommendation}\nProjected range: {value.Low:C2} - {value.High:C2}\nRationale: {value.Rationale}\nOnly evidence current at refresh time was supplied. This secondary local-model review does not replace the validated technical baseline.";
     }
     public void ApplyModelError(string message)
     { ModelResult = "Unavailable"; ModelBrush = DirectionBrushes.Neutral; ModelRationale = message; ModelDetails = message; }
     public void ApplyDataError(string message)
     {
+        lastAnalysis = null;
+        UpdateAdvice();
         ResetFlashes();
         RefreshChange = "Unavailable";
         RefreshChangeBrush = DirectionBrushes.Neutral;

@@ -4,7 +4,10 @@ using System.Text.Json;
 
 namespace StockMovementAnalyzer.Windows;
 
-public sealed record ModelReview(string Recommendation, double Low, double High, string Rationale);
+public sealed record ModelReview(string Recommendation, double Low, double High, string Rationale)
+{
+    public TraderProfile TraderProfile { get; init; } = TraderProfile.DayTrader;
+}
 
 public sealed class OllamaClient(HttpClient httpClient, Func<DateTimeOffset>? clock = null, MarketHistoryStore? history = null)
 {
@@ -19,7 +22,8 @@ public sealed class OllamaClient(HttpClient httpClient, Func<DateTimeOffset>? cl
             .Select(item => item.GetProperty("name").GetString()).Where(name => !string.IsNullOrWhiteSpace(name)).Cast<string>().ToList();
     }
 
-    public async Task<ModelReview> ReviewAsync(string endpoint, string model, AnalysisResult analysis, CancellationToken cancellationToken)
+    public async Task<ModelReview> ReviewAsync(string endpoint, string model, AnalysisResult analysis, CancellationToken cancellationToken,
+        TraderProfile traderProfile = TraderProfile.DayTrader)
     {
         if (analysis.Recommendation == Recommendation.Unavailable)
             throw new InvalidOperationException("Validated analysis unavailable.");
@@ -31,6 +35,8 @@ public sealed class OllamaClient(HttpClient httpClient, Func<DateTimeOffset>? cl
         var quote = analysis.Quote ?? throw new InvalidOperationException("Validated quote unavailable.");
         if (quote.Timestamp > promptTime || promptTime - quote.Timestamp > TimeSpan.FromMinutes(freshnessMinutes))
             throw new InvalidOperationException("Validated quote is no longer current.");
+        var advice = TraderAdvicePolicy.Evaluate(analysis, traderProfile, promptTime);
+        if (!advice.ModelReviewAllowed) throw new InvalidOperationException(advice.Summary);
         var signals = string.Join("\n", analysis.Signals.Where(signal => signal.Contribution is not null)
             .Select(signal => $"{signal.Name}: value={signal.Value}, weight={signal.Weight}, contribution={signal.Contribution}"));
         var maximumNewsAgeMinutes = analysis.Horizon.IsDaily ? 10_080L : 1_440L;
@@ -53,6 +59,10 @@ public sealed class OllamaClient(HttpClient httpClient, Func<DateTimeOffset>? cl
             Technical baseline: {{analysis.Recommendation.ToString().ToUpperInvariant()}}
             Technical projected range: {{range?.Low}} to {{range?.High}}
             Confidence: {{analysis.Confidence}}%
+            Selected trader profile: {{TraderAdvicePolicy.Label(traderProfile)}}
+            Profile-specific technical guidance:
+            {{advice.Details}}
+            Tailor the rationale to this profile's focus, but keep BUY/SELL/HOLD a technical classification only. Do not prescribe portfolio allocations, leverage, withdrawals, retirement income, or suitability. Do not promise capital safety or returns.
             Planned session schedule:
             {{MarketHoursPolicy.Schedule}}
             Market behavior scenarios (possibilities, not observed evidence or reasons to change direction):
@@ -80,7 +90,7 @@ public sealed class OllamaClient(HttpClient httpClient, Func<DateTimeOffset>? cl
         if (!validRecommendation || !validRange)
             throw new InvalidOperationException("Local model output failed evidence safeguards.");
         var rationale = review.Rationale.Trim();
-        return review with { Recommendation = recommendation, Rationale = rationale[..Math.Min(280, rationale.Length)] };
+        return review with { Recommendation = recommendation, Rationale = rationale[..Math.Min(280, rationale.Length)], TraderProfile = traderProfile };
     }
 
     private static string Normalize(string endpoint)

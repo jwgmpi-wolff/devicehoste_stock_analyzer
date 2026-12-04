@@ -11,6 +11,11 @@ Every available project package is indexed below, including older versions. Pref
 
 | Version / source | Package | Download |
 | --- | --- | --- |
+| 1.9.0 / Git LFS | Android APK (debug) | [releases/1.9.0/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.9.0/StockMovementAnalyzer-debug.apk) |
+| 1.9.0 / Git LFS | Windows installer | [releases/1.9.0/StockMovementAnalyzer-Setup-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.9.0/StockMovementAnalyzer-Setup-arm64.exe) |
+| 1.9.0 / Git LFS | Windows installer | [releases/1.9.0/StockMovementAnalyzer-Setup-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.9.0/StockMovementAnalyzer-Setup-x64.exe) |
+| 1.9.0 / Git LFS | Windows executable | [releases/1.9.0/StockMovementAnalyzer-Windows-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.9.0/StockMovementAnalyzer-Windows-arm64.exe) |
+| 1.9.0 / Git LFS | Windows executable | [releases/1.9.0/StockMovementAnalyzer-Windows-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.9.0/StockMovementAnalyzer-Windows-x64.exe) |
 | 1.8.1 / Git LFS | Android APK (debug) | [releases/1.8.1/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.8.1/StockMovementAnalyzer-debug.apk) |
 | 1.8.0 / Git LFS | Android APK (debug) | [releases/1.8.0/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.8.0/StockMovementAnalyzer-debug.apk) |
 | 1.8.0 / Git LFS | Windows installer | [releases/1.8.0/StockMovementAnalyzer-Setup-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.8.0/StockMovementAnalyzer-Setup-arm64.exe) |
@@ -75,7 +80,27 @@ Quote and candle calls share a short in-memory response cache to avoid duplicate
 
 No setup is required beyond normal Android internet access. `local.properties` remains optional and may contain only Android SDK settings or non-secret analyzer thresholds.
 
-## 23/5 sessions and around-the-clock analysis (1.8.0)
+## Trader-specific technical guidance (1.9.0)
+
+Android and Windows now offer three locally saved trader types:
+
+| Trader type | Technical focus | Matching horizon |
+| --- | --- | --- |
+| Day trader | Intraday setup confirmation, extended momentum, thin-volume and execution cautions | 10-60 minutes |
+| Long-term investor | Daily trend persistence and thesis review, not multi-year valuation | 1/5/10 days |
+| Near-retirement investor | Capital preservation, drawdown and concentration awareness; principal is not guaranteed | 1/5/10 days |
+
+On Android open **Settings > Trader type** or tap the dashboard's **Trader type** button. In landscape, tap **Show controls** first if needed; the selector remains inside the scrollable settings dialog. Choose a type and **Save**. Cards and the horizontally scrollable table show concise profile guidance; tap a stock for the complete explanation. On Windows choose the trader-type dropdown beside the horizon; the selection saves immediately, updates the **Profile guidance** column and evidence pane, and clears the previous profile's model review. **Refresh all** requests a new review.
+
+Changing profile does **not** change technical scores, weights, price ranges, confidence, the selected horizon, or holdings. Set a matching horizon yourself. Mismatches retain the baseline but withhold profile-specific setups and local-model requests. Missing, stale, future-dated, invalid or wrong-provider evidence also withholds supported advice; the existing intraday/daily freshness limits still apply. The selected profile and its technical constraints are included in optional Ollama prompts, and an old-profile review cannot be presented as belonging to the new selection.
+
+Guidance is educational, not personalized investment advice or an instruction to trade. No portfolio allocation, leverage recommendation, withdrawal rate, retirement-income estimate, suitability determination, or guarantee of safety/returns is calculated. A daily technical window cannot establish a multi-year investment thesis or retirement readiness. Confidence remains signal strength, not a calibrated probability. Trader preferences stay in local settings and are not added to public-market history/training exports.
+
+The [1.9.0 release](https://github.com/jwgmpi-wolff/devicehoste_stock_analyzer/releases/tag/v1.9.0) includes an Android debug APK (version code 11), self-contained Windows ARM64/x64 executables and setup entry points, and [SHA-256 checksums](releases/1.9.0/SHA256SUMS.txt). Earlier packages remain unchanged. The Android tablet scrolling/collapse fix from 1.8.1 is retained.
+
+Validation uses the Android unit/Compose tests, Android lint/build, and Windows verification commands below. Profile regressions cover policy differences, matching horizons, evidence freshness, prompt constraints, saved preferences, Android selection/recreation, and Windows review invalidation without changing price-flash baselines. No app is installed or running instance replaced by the build/publish commands.
+
+## 23/5 sessions and around-the-clock analysis (introduced in 1.8.0)
 
 Android and Windows use this **planned** U.S. equities schedule, supplied for Nasdaq/NYSE Arca readiness. Times are Seattle/Pacific (`America/Los_Angeles`); calculations use DST-aware New York time, three hours ahead:
 
@@ -96,7 +121,7 @@ The weekly window assumes **Sunday 6 PM-Friday 5 PM Pacific**. This is schedule 
 - Per-analysis limitations and local-model prompts disclose the scheduled time window, incomplete/unmeasured liquidity and spread evidence, and uncertainty. Existing weights and thresholds are unchanged. Confidence remains signal strength, not a calibrated probability. No trades are executed.
 - Finnhub/proxy access remains subject to actual coverage and plan permissions; Marketstack remains EOD-only. This update cannot manufacture overnight prices, historical events, investor flows, or order-book data that providers do not supply.
 
-Verification: run the Android unit tests and Windows verification commands below. Regression cases cover all session boundaries, weekly closure, DST, exact 15-minute freshness, gaps/recovery, session-local volume, genuine extended quotes, future-sample rejection, and local-model limitations. Builds produce version **1.8.0**; **1.7.0 remains an unchanged historical release**. Local packages are not uploaded or installed automatically.
+Verification: run the Android unit tests and Windows verification commands below. Regression cases cover all session boundaries, weekly closure, DST, exact 15-minute freshness, gaps/recovery, session-local volume, genuine extended quotes, future-sample rejection, and local-model limitations. These changes first shipped in **1.8.0**; older releases remain unchanged. Individual build commands do not upload or install packages automatically.
 
 The local [1.8.0 package folder](releases/1.8.0) includes the debug-signed APK, self-contained Windows x64/ARM64 executables and setup entry points, and [SHA-256 checksums](releases/1.8.0/SHA256SUMS.txt). Compare a package with `Get-FileHash -Algorithm SHA256 <package-path>` before installation. Repository download links become available only after the new files and Git LFS objects are published. The existing deployment script installs apps; use the individual build/publish commands below if you only want packages. No signing-key or runtime/dependency changes are required for an in-place debug update using the same debug key.
 

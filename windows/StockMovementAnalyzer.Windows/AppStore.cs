@@ -21,6 +21,7 @@ public sealed record AppSettings(string OllamaEndpoint, string? Model, bool UseL
     public List<ProviderApiKey> ProviderApiKeys { get; init; } = [];
     public string MarketDataProvider { get; init; } = "Yahoo Finance";
     public string MarketstackApiKey { get; init; } = "";
+    public TraderProfile TraderProfile { get; init; } = TraderProfile.DayTrader;
 }
 
 public sealed class AppStore
@@ -87,6 +88,8 @@ public sealed class AppStore
                 ProviderApiKeys = providerApiKeys,
                 MarketDataProvider = ReadString(root, "MarketDataProvider") is "Finnhub" or "Marketstack" ? ReadString(root, "MarketDataProvider")! : "Yahoo Finance",
                 MarketstackApiKey = ReadString(root, "MarketstackApiKey")?.Trim() ?? "",
+                TraderProfile = root.TryGetProperty("TraderProfile", out var profile)
+                    ? profile.Deserialize<TraderProfile>() : TraderProfile.DayTrader,
             };
         }
         catch { return null; }

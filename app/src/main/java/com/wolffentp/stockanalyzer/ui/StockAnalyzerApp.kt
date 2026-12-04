@@ -78,6 +78,8 @@ import com.wolffentp.stockanalyzer.domain.Horizon
 import com.wolffentp.stockanalyzer.domain.MarketSession
 import com.wolffentp.stockanalyzer.domain.MarketHoursPolicy
 import com.wolffentp.stockanalyzer.domain.Recommendation
+import com.wolffentp.stockanalyzer.domain.TraderProfile
+import com.wolffentp.stockanalyzer.domain.TraderAdvicePolicy
 import com.wolffentp.stockanalyzer.data.ModelSettings
 import com.wolffentp.stockanalyzer.data.ProviderApiKey
 import com.wolffentp.stockanalyzer.data.StoredSessionSnapshot
@@ -107,7 +109,7 @@ fun StockAnalyzerApp(stockViewModel: StockViewModel = viewModel()) {
         if (selected == null) {
             Dashboard(state, stockViewModel)
         } else {
-            AnalysisDetail(selected, onBack = { stockViewModel.select(null) })
+            AnalysisDetail(selected, state.modelSettings.traderProfile, onBack = { stockViewModel.select(null) })
         }
     }
 }
@@ -168,6 +170,7 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Probabilistic analysis", style = MaterialTheme.typography.headlineLarge, fontSize = 30.sp)
                 Text("Fresh evidence at any hour. Planned 23/5 sessions; no invented overnight data.", color = Color(0xFF55555D))
+                TextButton(onClick = { configureModel = true }) { Text("Trader type: ${state.modelSettings.traderProfile.label}") }
                 Text("Time horizon", fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(Horizon.entries.filter { state.modelSettings.marketDataProvider != "Marketstack" || it.isDaily }) { horizon ->
@@ -237,6 +240,7 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
                 if (tableMode) {
                     StockTable(
                         rows = state.rows,
+                        traderProfile = state.modelSettings.traderProfile,
                         onSelect = model::select,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -251,6 +255,7 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
                             StockGridCard(
                                 row = row,
                                 horizon = state.horizon,
+                                traderProfile = state.modelSettings.traderProfile,
                                 onClick = { model.select(row.symbol) },
                                 onEditHolding = { holdingEntry = row },
                                 onDelete = { deleteSymbol = row.symbol },
@@ -328,8 +333,8 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
             onDismiss = { configureModel = false },
             onFindEndpoints = { model.refreshEndpointOptions() },
             onDiscoverModels = { model.refreshModelOptions() },
-            onSave = { enabled, endpoint, modelName, finnhubApiKey, providerApiKeys, marketDataProvider, marketstackApiKey ->
-                model.saveModelSettings(enabled, endpoint, modelName, finnhubApiKey, providerApiKeys, marketDataProvider, marketstackApiKey).also { saved ->
+            onSave = { enabled, endpoint, modelName, finnhubApiKey, providerApiKeys, marketDataProvider, marketstackApiKey, traderProfile ->
+                model.saveModelSettings(enabled, endpoint, modelName, finnhubApiKey, providerApiKeys, marketDataProvider, marketstackApiKey, traderProfile).also { saved ->
                     if (saved) configureModel = false
                 }
             },
@@ -338,12 +343,12 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
 }
 
 @Composable
-private fun StockTable(rows: List<StockRowState>, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun StockTable(rows: List<StockRowState>, traderProfile: TraderProfile, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     val scroll = rememberScrollState()
     LazyColumn(modifier = modifier.horizontalScroll(scroll)) {
         item { StockTableHeader() }
         items(rows, key = { it.symbol }) { row ->
-            StockTableRow(row = row, onClick = { onSelect(row.symbol) })
+            StockTableRow(row = row, traderProfile = traderProfile, onClick = { onSelect(row.symbol) })
         }
     }
 }
@@ -362,13 +367,14 @@ private fun StockTableHeader() {
         TableCell("Technical", 100.dp, FontWeight.Bold)
         TableCell("Projected range", 146.dp, FontWeight.Bold)
         TableCell("Confidence", 92.dp, FontWeight.Bold)
+        TableCell("Profile guidance", 220.dp, FontWeight.Bold)
         TableCell("Rel. volume", 96.dp, FontWeight.Bold)
         TableCell("Holding", 250.dp, FontWeight.Bold)
     }
 }
 
 @Composable
-private fun StockTableRow(row: StockRowState, onClick: () -> Unit) {
+private fun StockTableRow(row: StockRowState, traderProfile: TraderProfile, onClick: () -> Unit) {
     val result = row.analysis
     val quote = result?.quote
     val technicalColor = Color(DirectionPalette.argb(result?.direction ?: Direction.NEUTRAL_INSUFFICIENT_DATA))
@@ -400,6 +406,7 @@ private fun StockTableRow(row: StockRowState, onClick: () -> Unit) {
         TableCell(recommendationLabel(result?.recommendation), 100.dp, FontWeight.Bold, technicalColor)
         TableCell(priceRangeText(result), 146.dp, color = technicalColor)
         TableCell(result?.let { "${it.confidence}%" } ?: "Unavailable", 92.dp, FontWeight.Bold, technicalColor)
+        TableCell(TraderAdvicePolicy.evaluate(result, traderProfile).summary, 220.dp)
         TableCell(relativeVolumeText(row), 96.dp)
         TableCell(holdingText(row), 250.dp)
     }
@@ -465,6 +472,7 @@ private fun OvernightRefreshText(
 private fun StockGridCard(
     row: StockRowState,
     horizon: Horizon,
+    traderProfile: TraderProfile,
     onClick: () -> Unit,
     onEditHolding: () -> Unit,
     onDelete: () -> Unit,
@@ -503,8 +511,9 @@ private fun StockGridCard(
             )
             Text("Predictive analysis: ${recommendationLabel(result?.recommendation)}", color = color, fontWeight = FontWeight.Bold)
             Text("Projected ${horizon.label} range: ${priceRangeText(result)}", color = Color(0xFF3F3F45), fontSize = 13.sp)
+            Text("${traderProfile.label}: ${TraderAdvicePolicy.evaluate(result, traderProfile).summary}", fontSize = 13.sp)
             Text(
-                row.modelReview?.let { "Local ${it.model}: ${it.recommendation} · ${String.format(Locale.US, "$%,.2f-$%,.2f", it.low, it.high)}" }
+                row.modelReview?.takeIf { it.traderProfile == traderProfile }?.let { "Local ${it.model}: ${it.recommendation} · ${String.format(Locale.US, "$%,.2f-$%,.2f", it.low, it.high)}" }
                     ?: row.modelError?.let { "Local model unavailable; technical result retained" }
                     ?: "Local model review off",
                 color = Color(0xFF606067),
@@ -553,11 +562,12 @@ private fun ModelSettingsDialog(
     onDismiss: () -> Unit,
     onFindEndpoints: () -> Unit,
     onDiscoverModels: () -> Unit,
-    onSave: suspend (Boolean, String, String, String, List<ProviderApiKey>, String, String) -> Boolean,
+    onSave: suspend (Boolean, String, String, String, List<ProviderApiKey>, String, String, TraderProfile) -> Boolean,
 ) {
     var enabled by remember { mutableStateOf(settings.enabled) }
     var endpoint by remember { mutableStateOf(settings.endpoint) }
     var model by remember { mutableStateOf(settings.model) }
+    var traderProfile by rememberSaveable { mutableStateOf(settings.traderProfile) }
     var finnhubApiKey by remember { mutableStateOf(settings.finnhubApiKey) }
     var marketDataProvider by remember { mutableStateOf(settings.marketDataProvider) }
     var marketstackApiKey by remember { mutableStateOf(settings.marketstackApiKey) }
@@ -572,9 +582,12 @@ private fun ModelSettingsDialog(
     var modelExpanded by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("Local model and provider keys") },
+        title = { Text("Trader type, models and providers") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TraderProfileSelector(traderProfile, onChange = { traderProfile = it })
+                Text(traderProfile.focus, fontSize = 13.sp)
+                Text("Use 10-60 minute horizons for day trading; daily horizons for long-term or near-retirement technical context. Selecting a profile does not automatically change your horizon.", fontSize = 13.sp)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Use Ollama review", Modifier.weight(1f))
                     Switch(checked = enabled, onCheckedChange = { enabled = it; invalid = false })
@@ -726,7 +739,7 @@ private fun ModelSettingsDialog(
                     saving = true
                     scope.launch {
                         try {
-                            invalid = !onSave(enabled, endpoint, model, finnhubApiKey, providerApiKeys, marketDataProvider, marketstackApiKey)
+                            invalid = !onSave(enabled, endpoint, model, finnhubApiKey, providerApiKeys, marketDataProvider, marketstackApiKey, traderProfile)
                         } finally {
                             saving = false
                         }
@@ -804,7 +817,7 @@ private fun ConfirmationDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AnalysisDetail(row: StockRowState, onBack: () -> Unit) {
+private fun AnalysisDetail(row: StockRowState, traderProfile: TraderProfile, onBack: () -> Unit) {
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("${row.symbol} analysis") },
@@ -812,6 +825,10 @@ private fun AnalysisDetail(row: StockRowState, onBack: () -> Unit) {
         )
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            item {
+                val advice = TraderAdvicePolicy.evaluate(row.analysis, traderProfile)
+                DetailSection("Technical advice · ${traderProfile.label}", "${advice.summary}\n${advice.details}")
+            }
             if (row.analysis == null) {
                 item {
                     Text("Live data unavailable", style = MaterialTheme.typography.headlineLarge)
@@ -823,7 +840,7 @@ private fun AnalysisDetail(row: StockRowState, onBack: () -> Unit) {
                 item { DetailHeader(result) }
                 item { DetailSection("Holding", holdingText(row)) }
                 item { DetailSection("Predictive action and range", recommendationText(result)) }
-                item { DetailSection("Free local model review", modelReviewText(row)) }
+                item { DetailSection("Free local model review", modelReviewText(row, traderProfile)) }
                 item { DetailSection("Source", sourceText(result)) }
                 item { DetailSection("Indicators", indicatorText(result)) }
                 item { DetailSection("Signal weights", signalText(result)) }
@@ -836,9 +853,10 @@ private fun AnalysisDetail(row: StockRowState, onBack: () -> Unit) {
     }
 }
 
-private fun modelReviewText(row: StockRowState): String = row.modelReview?.let { review ->
-    "Model: ${review.model}\nRecommendation: ${review.recommendation}\nProjected range: ${String.format(Locale.US, "$%,.2f - $%,.2f", review.low, review.high)}\nRationale: ${review.rationale}\nThis secondary local-model review does not replace the validated technical baseline."
+private fun modelReviewText(row: StockRowState, profile: TraderProfile): String = row.modelReview?.takeIf { it.traderProfile == profile }?.let { review ->
+    "Model: ${review.model}\nTrader type: ${review.traderProfile.label}\nRecommendation: ${review.recommendation}\nProjected range: ${String.format(Locale.US, "$%,.2f - $%,.2f", review.low, review.high)}\nRationale: ${review.rationale}\nThis secondary local-model review does not replace the validated technical baseline."
 } ?: row.modelError?.let { "$it. The validated technical baseline is retained." }
+    ?: row.modelReview?.let { "The previous review belongs to another trader type. Refresh for the selected profile." }
     ?: "Disabled. Configure an Ollama server and installed free model in Settings."
 
 @Composable

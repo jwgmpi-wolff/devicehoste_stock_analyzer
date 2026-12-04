@@ -32,6 +32,7 @@ import com.wolffentp.stockanalyzer.domain.AnalyzerConfig
 import com.wolffentp.stockanalyzer.domain.Horizon
 import com.wolffentp.stockanalyzer.domain.HoldingInputParser
 import com.wolffentp.stockanalyzer.domain.StockMovementAnalyzer
+import com.wolffentp.stockanalyzer.domain.TraderProfile
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -279,7 +280,8 @@ class StockViewModel @JvmOverloads constructor(
     }
 
     suspend fun saveModelSettings(enabled: Boolean, endpoint: String, model: String, finnhubApiKey: String, providerApiKeys: List<ProviderApiKey>,
-        marketDataProvider: String = "Yahoo Finance", marketstackApiKey: String = ""): Boolean {
+        marketDataProvider: String = "Yahoo Finance", marketstackApiKey: String = "",
+        traderProfile: TraderProfile = mutableState.value.modelSettings.traderProfile): Boolean {
         val normalizedEndpoint = endpoint.trim().trimEnd('/')
         val normalizedModel = normalizeRequestedModel(model.trim())
         if (enabled && (!normalizedEndpoint.matches(Regex("^https?://[^\\s]+$")) || normalizedModel.isBlank())) return false
@@ -294,7 +296,7 @@ class StockViewModel @JvmOverloads constructor(
             return false
         }
         val settings = ModelSettings(enabled, normalizedEndpoint, normalizedModel.ifBlank { "qwen3:4b" }, finnhubApiKey.trim(),
-            providerApiKeys, marketDataProvider, marketstackApiKey.trim())
+            providerApiKeys, marketDataProvider, marketstackApiKey.trim(), traderProfile)
         try {
             modelSettingsStore.save(settings)
         } catch (error: IOException) {
@@ -304,6 +306,9 @@ class StockViewModel @JvmOverloads constructor(
         mutableState.update {
             it.copy(
                 modelSettings = settings,
+                rows = if (it.modelSettings.traderProfile != traderProfile) it.rows.map { row ->
+                    row.copy(modelReview = null, modelError = "Trader profile changed; refreshing local-model review.")
+                } else it.rows,
                 horizon = if (marketDataProvider == "Marketstack" && !it.horizon.isDaily) Horizon.ONE_DAY else it.horizon,
                 autoRefresh = marketDataProvider != "Marketstack" && it.autoRefresh,
                 endpointOptions = mergedOptions(it.endpointOptions, listOf(normalizedEndpoint).filter(String::isNotBlank)),
@@ -385,12 +390,17 @@ class StockViewModel @JvmOverloads constructor(
                         runCatching { modelProvider.analyze(mergedAnalysis, modelSettings, historyContext) }
                             .fold(
                                 onSuccess = { refreshedRow.copy(modelReview = it, modelError = null, error = null) },
-                                onFailure = { refreshedRow.copy(modelReview = null, modelError = it.message ?: "Local model review unavailable", error = null) },
+                                onFailure = {
+                                    if (it is CancellationException) throw it
+                                    refreshedRow.copy(modelReview = null, modelError = it.message ?: "Local model review unavailable", error = null)
+                                },
                             )
                     } else {
                         refreshedRow.copy(modelReview = null, modelError = null, error = null)
                     }
 
+                } catch (error: CancellationException) {
+                    throw error
                 } catch (error: Exception) {
                     row.copy(
                         analysis = null,

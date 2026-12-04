@@ -78,6 +78,9 @@
                     <Button Content="Import Fidelity" Click="ImportFidelity_Click"/>
                     <Button Content="Add Coinbase" Click="ImportCoinbase_Click"/>
                     <ComboBox Width="115" ItemsSource="{Binding AvailableHorizons}" SelectedItem="{Binding SelectedHorizon}"/>
+                    <ComboBox Width="220" ItemsSource="{Binding TraderProfiles}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                              SelectedValue="{Binding SelectedTraderProfile}" ToolTip="Trader type changes technical guidance, not baseline price scoring."
+                              AutomationProperties.Name="Trader type"/>
                     <Button Content="Refresh all" Click="Refresh_Click"/>
                     <Button Content="Delete selected" Background="#9B3D35" Click="Delete_Click"/>
                     <Button Content="Clear" Background="#6A5250" Click="Clear_Click"/>
@@ -168,6 +171,7 @@
                     <DataGridTextColumn Header="Technical" Binding="{Binding Technical}" ElementStyle="{StaticResource TechnicalCell}" IsReadOnly="True" Width="90"/>
                     <DataGridTextColumn Header="Projected range" Binding="{Binding TechnicalRange}" ElementStyle="{StaticResource TechnicalCell}" IsReadOnly="True" Width="135"/>
                     <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence}" ElementStyle="{StaticResource TechnicalCell}" IsReadOnly="True" Width="85"/>
+                    <DataGridTextColumn Header="Profile guidance" Binding="{Binding AdviceSummary}" IsReadOnly="True" Width="240"/>
                     <DataGridTextColumn Header="Local model" Binding="{Binding ModelResult}" ElementStyle="{StaticResource ModelCell}" IsReadOnly="True" Width="135"/>
                     <DataGridTextColumn Header="Quantity" Binding="{Binding Quantity, UpdateSourceTrigger=PropertyChanged}" Width="82"/>
                     <DataGridTextColumn Header="Avg cost" Binding="{Binding AverageCost, UpdateSourceTrigger=PropertyChanged}" Width="82"/>
@@ -183,6 +187,8 @@
                         <TextBlock Text="{Binding Symbol, FallbackValue=Select a stock}" FontFamily="Georgia" FontSize="24" FontWeight="Bold" Foreground="#17332D"/>
                         <TextBlock Text="Click any row to inspect its complete analysis." Foreground="#52625E" Margin="0,2,0,14"/>
 
+                        <TextBlock Text="Profile-specific technical guidance" FontSize="16" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding AdviceDetails}" Foreground="#3F3F45" TextWrapping="Wrap" Margin="0,4,0,14"/>
                         <TextBlock Text="Technical action" FontSize="16" FontWeight="SemiBold"/>
                         <TextBlock Text="{Binding TechnicalSummary}" Foreground="{Binding TechnicalBrush}" FontWeight="Bold" TextWrapping="Wrap" Margin="0,4,0,14"/>
 

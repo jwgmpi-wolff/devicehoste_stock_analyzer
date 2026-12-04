@@ -8,6 +8,7 @@ import com.wolffentp.stockanalyzer.domain.ProjectedPriceRange
 import com.wolffentp.stockanalyzer.domain.Quote
 import com.wolffentp.stockanalyzer.domain.Recommendation
 import com.wolffentp.stockanalyzer.domain.TimestampedSentiment
+import com.wolffentp.stockanalyzer.domain.TraderProfile
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -82,6 +83,34 @@ class OllamaModelAnalysisProviderTest {
         )
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { OllamaModelAnalysisProvider(clock = { at }).analyze(stale, settings()) }
+        }
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun sendsSelectedProfileFocusAndStampsEveryReturnedReview() {
+        runBlocking {
+            for (profile in TraderProfile.entries) {
+                server.enqueue(MockResponse().setBody("""{"response":"{\"recommendation\":\"HOLD\",\"low\":95.0,\"high\":105.0,\"rationale\":\"Isolated fixture.\"}"}"""))
+                val analysis = result().copy(horizon = if (profile.requiresDaily) Horizon.FIVE_DAYS else Horizon.TEN)
+                val review = provider().analyze(analysis, settings().copy(traderProfile = profile))
+                val prompt = server.takeRequest().body.readUtf8()
+                assertEquals(profile, review.traderProfile)
+                assertTrue(prompt.contains(profile.label))
+                assertTrue(prompt.contains(profile.focus))
+                assertTrue(prompt.contains("Do not prescribe portfolio allocations"))
+                assertTrue(prompt.contains("does not change baseline signals"))
+            }
+        }
+    }
+
+    @Test
+    fun rejectsMismatchedProfileHorizonBeforeCallingModel() {
+        for (profile in TraderProfile.entries) {
+            val analysis = result().copy(horizon = if (profile.requiresDaily) Horizon.TEN else Horizon.FIVE_DAYS)
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking { provider().analyze(analysis, settings().copy(traderProfile = profile)) }
+            }
         }
         assertEquals(0, server.requestCount)
     }

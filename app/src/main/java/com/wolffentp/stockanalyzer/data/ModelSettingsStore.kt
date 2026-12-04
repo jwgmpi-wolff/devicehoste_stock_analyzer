@@ -1,6 +1,7 @@
 package com.wolffentp.stockanalyzer.data
 
 import android.content.Context
+import com.wolffentp.stockanalyzer.domain.TraderProfile
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -22,6 +23,7 @@ data class ModelSettings(
     val providerApiKeys: List<ProviderApiKey> = emptyList(),
     val marketDataProvider: String = "Yahoo Finance",
     val marketstackApiKey: String = "",
+    val traderProfile: TraderProfile = TraderProfile.DAY_TRADER,
 )
 
 interface ModelSettingsStore {
@@ -39,6 +41,7 @@ class DataStoreModelSettingsStore(private val context: Context) : ModelSettingsS
             providerApiKeys = Json.decodeFromString<List<ProviderApiKey>>(preferences[PROVIDER_API_KEYS] ?: "[]"),
             marketDataProvider = preferences[MARKET_DATA_PROVIDER]?.takeIf { it in listOf("Finnhub", "Marketstack") } ?: "Yahoo Finance",
             marketstackApiKey = preferences[MARKETSTACK_API_KEY].orEmpty(),
+            traderProfile = TraderProfile.valueOf(preferences[TRADER_PROFILE] ?: TraderProfile.DAY_TRADER.name),
         )
     }
 
@@ -51,6 +54,7 @@ class DataStoreModelSettingsStore(private val context: Context) : ModelSettingsS
             preferences[PROVIDER_API_KEYS] = Json.encodeToString(settings.providerApiKeys)
             preferences[MARKET_DATA_PROVIDER] = settings.marketDataProvider
             preferences[MARKETSTACK_API_KEY] = settings.marketstackApiKey.trim()
+            preferences[TRADER_PROFILE] = settings.traderProfile.name
         }
     }
 
@@ -62,6 +66,7 @@ class DataStoreModelSettingsStore(private val context: Context) : ModelSettingsS
         val PROVIDER_API_KEYS = stringPreferencesKey("provider_api_keys")
         val MARKET_DATA_PROVIDER = stringPreferencesKey("market_data_provider")
         val MARKETSTACK_API_KEY = stringPreferencesKey("marketstack_api_key")
+        val TRADER_PROFILE = stringPreferencesKey("trader_profile")
     }
 }
 
