@@ -117,10 +117,12 @@ public static partial class FidelityCsvImporter
     private static readonly string[] FidelityMarkerColumns = [CostBasisTotal, "average cost basis", "last price", "current value", "description", "type"];
     private static readonly Dictionary<string, string> HeaderAliases = new(StringComparer.Ordinal)
     {
+        ["basis"] = CostBasisTotal,
         ["cost basis"] = CostBasisTotal,
         ["cost basis total"] = CostBasisTotal,
         ["total cost basis"] = CostBasisTotal,
         ["average cost"] = "average cost basis",
+        ["avg cost"] = "average cost basis",
         ["shares"] = Quantity,
     };
     [GeneratedRegex("^[A-Z0-9.-]{1,15}$")]

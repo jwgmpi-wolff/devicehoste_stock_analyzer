@@ -1,6 +1,7 @@
 package com.wolffentp.stockanalyzer.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FidelityCsvImporterTest {
@@ -41,5 +42,36 @@ class FidelityCsvImporterTest {
         assertEquals("BRK-B", result.holdings.single().symbol)
         assertEquals(12.5, result.holdings.single().quantity, 0.000001)
         assertEquals(400.0, result.holdings.single().averageCost!!, 0.000001)
+    }
+
+    @Test
+    fun `imports all accounts positions export with basis column`() {
+        fun position(symbol: String, quantity: String, basis: String) =
+            List(23) { index -> when (index) {
+                0 -> symbol
+                1 -> quantity
+                16 -> basis
+                else -> ""
+            } }.joinToString(",")
+
+        val result = FidelityCsvImporter.import(
+            listOf(
+                "\uFEFFPositions for All Accounts",
+                "",
+                "Symbol,Quantity,Last,${'$'} Chg,% Chg,Bid,Ask,Volume,${'$'} Avg Cost,Notes,${'$'} Day G/L,% Day G/L,${'$'} Total G/L,% Total G/L,Value,% of Acct,Basis,Day Range,52W Range,News,Earnings Date,Div Amt,Div Ex-Date",
+                position("AAA", "10", "\$800"),
+                position("AAA", "2", "\$300"),
+                position("BBB", "1.5", "--"),
+                position("SPAXX**", "4", "--"),
+                "",
+                "Export disclaimer",
+            ).joinToString("\r\n"),
+        )
+
+        assertEquals(3, result.positionCount)
+        assertEquals(listOf("AAA", "BBB"), result.holdings.map { it.symbol })
+        assertEquals(12.0, result.holdings[0].quantity, 0.000001)
+        assertEquals(1100.0 / 12.0, result.holdings[0].averageCost!!, 0.000001)
+        assertNull(result.holdings[1].averageCost)
     }
 }

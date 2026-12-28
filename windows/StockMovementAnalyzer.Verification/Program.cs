@@ -46,6 +46,30 @@ var microsoftHolding = fidelityImport.Holdings.Single(item => item.Symbol == "MS
 Require(microsoftHolding.Quantity == 12m && Math.Abs(microsoftHolding.AverageCost!.Value - 316.666666m) < 0.000001m,
     "Fidelity CSV import must aggregate quantity and total cost basis across accounts.");
 
+string AllAccountsPosition(string symbol, string quantity, string basis) =>
+    string.Join(",", Enumerable.Range(0, 23).Select(index => index switch
+    {
+        0 => symbol,
+        1 => quantity,
+        16 => basis,
+        _ => ""
+    }));
+var allAccountsImport = FidelityCsvImporter.Import(string.Join("\r\n",
+    "\uFEFFPositions for All Accounts",
+    "",
+    "Symbol,Quantity,Last,$ Chg,% Chg,Bid,Ask,Volume,$ Avg Cost,Notes,$ Day G/L,% Day G/L,$ Total G/L,% Total G/L,Value,% of Acct,Basis,Day Range,52W Range,News,Earnings Date,Div Amt,Div Ex-Date",
+    AllAccountsPosition("AAA", "10", "$800"),
+    AllAccountsPosition("AAA", "2", "$300"),
+    AllAccountsPosition("BBB", "1.5", "--"),
+    AllAccountsPosition("SPAXX**", "4", "--"),
+    "",
+    "Export disclaimer"));
+Require(allAccountsImport.PositionCount == 3 && allAccountsImport.Holdings.Count == 2,
+    "Fidelity all-accounts export must retain positions and skip non-ticker cash rows.");
+Require(allAccountsImport.Holdings.Single(item => item.Symbol == "AAA") is { Quantity: 12m, AverageCost: var averageCost }
+        && averageCost == 1100m / 12m && allAccountsImport.Holdings.Single(item => item.Symbol == "BBB").AverageCost is null,
+    "Fidelity all-accounts export must aggregate total basis and preserve unknown basis.");
+
 var rising = engine.Analyze(Snapshot(now.AddMinutes(-1), index => 100.0 + index), horizon, now);
 Require(rising.Direction == Direction.Up && rising.Recommendation == Recommendation.Buy, "Rising fixture must be BUY/UP.");
 Require(rising.ProjectedPriceRange is not null && rising.ProjectedPriceRange.Low < rising.Quote!.Price && rising.ProjectedPriceRange.High > rising.Quote.Price,

@@ -11,6 +11,11 @@ Every available project package is indexed below, including older versions. Pref
 
 | Version / source | Package | Download |
 | --- | --- | --- |
+| 1.10.2 / Git LFS | Android APK (debug) | [releases/1.10.2/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.2/StockMovementAnalyzer-debug.apk) |
+| 1.10.2 / Git LFS | Windows installer | [releases/1.10.2/StockMovementAnalyzer-Setup-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.2/StockMovementAnalyzer-Setup-arm64.exe) |
+| 1.10.2 / Git LFS | Windows installer | [releases/1.10.2/StockMovementAnalyzer-Setup-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.2/StockMovementAnalyzer-Setup-x64.exe) |
+| 1.10.2 / Git LFS | Windows executable | [releases/1.10.2/StockMovementAnalyzer-Windows-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.2/StockMovementAnalyzer-Windows-arm64.exe) |
+| 1.10.2 / Git LFS | Windows executable | [releases/1.10.2/StockMovementAnalyzer-Windows-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.2/StockMovementAnalyzer-Windows-x64.exe) |
 | 1.10.1 / Git LFS | Android APK (debug) | [releases/1.10.1/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.1/StockMovementAnalyzer-debug.apk) |
 | 1.10.1 / Git LFS | Windows installer | [releases/1.10.1/StockMovementAnalyzer-Setup-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.1/StockMovementAnalyzer-Setup-arm64.exe) |
 | 1.10.1 / Git LFS | Windows installer | [releases/1.10.1/StockMovementAnalyzer-Setup-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.1/StockMovementAnalyzer-Setup-x64.exe) |
@@ -333,7 +338,7 @@ If Yahoo Finance is unreachable, throttles the device, changes its response cont
 
 Entering a valid symbol and tapping the add icon saves it to the device watchlist. Use the pencil icon on a stock card to log positive whole or fractional shares and an optional nonnegative average cost. Use the trash icon to remove one symbol, or the clear-watchlist icon in the top bar to remove all symbols. Destructive actions require confirmation.
 
-Use **Import Fidelity** to load a Fidelity Portfolio Positions CSV as the primary portfolio snapshot. Positions for the same symbol across accounts are combined by summing quantity and total cost basis; cash/core rows are skipped. A later Fidelity import replaces prior Fidelity-imported positions while preserving unrelated manual and Coinbase-only rows.
+Use **Import Fidelity** to load a Fidelity Portfolio Positions or Positions All Accounts CSV as the primary portfolio snapshot. Positions for the same symbol across accounts are combined by summing quantity and total cost basis; cash/core rows are skipped. Missing cost basis remains unknown. A later Fidelity import replaces prior Fidelity-imported positions while preserving unrelated manual and Coinbase-only rows.
 
 Use **Add Coinbase** to load a Coinbase transaction-history CSV as an additive crypto source. Transactions are replayed chronologically, fees are included in acquisition cost, and remaining quantity uses estimated weighted-average cost. Crypto assets map to market symbols such as `BTC-USD` and `USDC-USD`. Coinbase cannot overwrite a symbol owned by the primary Fidelity snapshot.
 

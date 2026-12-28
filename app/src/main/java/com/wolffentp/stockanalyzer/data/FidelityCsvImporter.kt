@@ -34,7 +34,7 @@ object FidelityCsvImporter {
 
     private fun isFidelityHeader(row: List<String>): Boolean {
         val columns = row.map(::normalizeHeader).toSet()
-        return REQUIRED_COLUMNS.all(columns::contains) && FIDELITY_MARKER_COLUMNS.any(columns::contains) && FIDELITY_MARKER_COLUMNS.any(columns::contains)
+        return REQUIRED_COLUMNS.all(columns::contains) && FIDELITY_MARKER_COLUMNS.any(columns::contains)
     }
 
     private fun normalizeHeader(value: String): String {
@@ -103,10 +103,12 @@ object FidelityCsvImporter {
     private val REQUIRED_COLUMNS = setOf(SYMBOL, QUANTITY)
     private val FIDELITY_MARKER_COLUMNS = setOf(COST_BASIS_TOTAL, "average cost basis", "last price", "current value", "description", "type")
     private val HEADER_ALIASES = mapOf(
+        "basis" to COST_BASIS_TOTAL,
         "cost basis" to COST_BASIS_TOTAL,
         "cost basis total" to COST_BASIS_TOTAL,
         "total cost basis" to COST_BASIS_TOTAL,
         "average cost" to "average cost basis",
+        "avg cost" to "average cost basis",
         "shares" to QUANTITY,
     )
     private val SYMBOL_PATTERN = Regex("^[A-Z0-9.-]{1,15}$")
