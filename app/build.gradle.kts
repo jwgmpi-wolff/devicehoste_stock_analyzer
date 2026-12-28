@@ -22,8 +22,8 @@ android {
         applicationId = "com.wolffentp.stockanalyzer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.10.0"
+        versionCode = 13
+        versionName = "1.10.1"
         buildConfigField("double", "POSITIVE_THRESHOLD", positiveThreshold.toString())
         buildConfigField("double", "NEGATIVE_THRESHOLD", negativeThreshold.toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

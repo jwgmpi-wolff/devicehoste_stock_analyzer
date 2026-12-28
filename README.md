@@ -11,6 +11,11 @@ Every available project package is indexed below, including older versions. Pref
 
 | Version / source | Package | Download |
 | --- | --- | --- |
+| 1.10.1 / Git LFS | Android APK (debug) | [releases/1.10.1/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.1/StockMovementAnalyzer-debug.apk) |
+| 1.10.1 / Git LFS | Windows installer | [releases/1.10.1/StockMovementAnalyzer-Setup-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.1/StockMovementAnalyzer-Setup-arm64.exe) |
+| 1.10.1 / Git LFS | Windows installer | [releases/1.10.1/StockMovementAnalyzer-Setup-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.1/StockMovementAnalyzer-Setup-x64.exe) |
+| 1.10.1 / Git LFS | Windows executable | [releases/1.10.1/StockMovementAnalyzer-Windows-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.1/StockMovementAnalyzer-Windows-arm64.exe) |
+| 1.10.1 / Git LFS | Windows executable | [releases/1.10.1/StockMovementAnalyzer-Windows-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.1/StockMovementAnalyzer-Windows-x64.exe) |
 | 1.10.0 / Git LFS | Android APK (debug) | [releases/1.10.0/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.0/StockMovementAnalyzer-debug.apk) |
 | 1.10.0 / Git LFS | Windows installer | [releases/1.10.0/StockMovementAnalyzer-Setup-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.0/StockMovementAnalyzer-Setup-arm64.exe) |
 | 1.10.0 / Git LFS | Windows installer | [releases/1.10.0/StockMovementAnalyzer-Setup-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.0/StockMovementAnalyzer-Setup-x64.exe) |
