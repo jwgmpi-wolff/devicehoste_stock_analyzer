@@ -34,10 +34,17 @@ object FidelityCsvImporter {
 
     private fun isFidelityHeader(row: List<String>): Boolean {
         val columns = row.map(::normalizeHeader).toSet()
-        return REQUIRED_COLUMNS.all(columns::contains)
+        return REQUIRED_COLUMNS.all(columns::contains) && FIDELITY_MARKER_COLUMNS.any(columns::contains) && FIDELITY_MARKER_COLUMNS.any(columns::contains)
     }
 
-    private fun normalizeHeader(value: String) = value.trim().removePrefix("\uFEFF").lowercase()
+    private fun normalizeHeader(value: String): String {
+        val normalized = value.trim()
+            .removePrefix("\uFEFF")
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+        return HEADER_ALIASES[normalized] ?: normalized
+    }
 
     private fun parseRows(csv: String): List<List<String>> {
         val rows = mutableListOf<List<String>>()
@@ -76,14 +83,31 @@ object FidelityCsvImporter {
     private fun List<String>.value(columns: Map<String, Int>, name: String): String =
         columns[name]?.let { getOrNull(it) }.orEmpty()
 
-    private fun String.numberOrNull(): Double? = trim().replace("$", "").replace(",", "").replace("+", "")
-        .takeIf(String::isNotBlank)?.toDoubleOrNull()?.takeIf(Double::isFinite)
+    private fun String.numberOrNull(): Double? {
+        val trimmed = trim()
+        if (trimmed.isBlank()) return null
+        val negative = trimmed.startsWith("(") && trimmed.endsWith(")")
+        val content = if (negative) trimmed.substring(1, trimmed.length - 1) else trimmed
+        val cleaned = content.replace("$", "")
+            .replace(",", "")
+            .replace("+", "")
+        val number = cleaned.toDoubleOrNull()?.takeIf(Double::isFinite) ?: return null
+        return if (negative) -number else number
+    }
 
     private data class Position(val symbol: String, val quantity: Double, val costBasis: Double?)
 
     private const val SYMBOL = "symbol"
     private const val QUANTITY = "quantity"
     private const val COST_BASIS_TOTAL = "cost basis total"
-    private val REQUIRED_COLUMNS = setOf("account number", "account name", SYMBOL, QUANTITY, COST_BASIS_TOTAL)
+    private val REQUIRED_COLUMNS = setOf(SYMBOL, QUANTITY)
+    private val FIDELITY_MARKER_COLUMNS = setOf(COST_BASIS_TOTAL, "average cost basis", "last price", "current value", "description", "type")
+    private val HEADER_ALIASES = mapOf(
+        "cost basis" to COST_BASIS_TOTAL,
+        "cost basis total" to COST_BASIS_TOTAL,
+        "total cost basis" to COST_BASIS_TOTAL,
+        "average cost" to "average cost basis",
+        "shares" to QUANTITY,
+    )
     private val SYMBOL_PATTERN = Regex("^[A-Z0-9.-]{1,15}$")
 }

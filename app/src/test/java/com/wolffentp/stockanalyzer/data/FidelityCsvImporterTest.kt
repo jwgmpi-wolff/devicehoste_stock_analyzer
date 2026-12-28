@@ -27,4 +27,19 @@ class FidelityCsvImporterTest {
     fun `rejects a non Fidelity export`() {
         FidelityCsvImporter.import("Timestamp,Transaction Type,Asset\n2026-01-01,Buy,BTC")
     }
+
+    @Test
+    fun `imports single account export with punctuation and parenthesized basis`() {
+        val result = FidelityCsvImporter.import(
+            """
+            Account Name,Account Number,Symbol,Description,Shares,Last Price,Cost Basis,Type
+            Individual,1234,BRK-B,Berkshire Hathaway,12.5,$400.00,"($5,000.00)",Stock
+            """.trimIndent(),
+        )
+
+        assertEquals(1, result.positionCount)
+        assertEquals("BRK-B", result.holdings.single().symbol)
+        assertEquals(12.5, result.holdings.single().quantity, 0.000001)
+        assertEquals(400.0, result.holdings.single().averageCost!!, 0.000001)
+    }
 }

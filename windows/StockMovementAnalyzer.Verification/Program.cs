@@ -34,11 +34,11 @@ Require(coinbaseImport.Holdings.Single(item => item.Symbol == "ETH-USD").Average
     "Coinbase receives without historical price must retain unknown cost basis.");
 
 var fidelityImport = FidelityCsvImporter.Import("""
-    Account number,Account name,Symbol,Description,Quantity,Last price,Current value,Cost basis total,Average cost basis,Type
-    X1,Individual,MSFT,Microsoft,10,$500,$5000,$3000,$300,Margin
-    X2,IRA,MSFT,Microsoft,2,$500,$1000,$800,$400,Cash
-    X2,IRA,NVDA,Nvidia,3,$200,$600,$450,$150,Cash
-    X2,IRA,SPAXX**,Money market,,,,,,Cash
+    Account name,Account number,Symbol,Description,Shares,Last price,Current value,Cost basis,Average cost basis,Type
+    Individual,X1,MSFT,Microsoft,10,$500,$5000,"($3,000)",$300,Margin
+    IRA,X2,MSFT,Microsoft,2,$500,$1000,$800,$400,Cash
+    IRA,X2,NVDA,Nvidia,3,$200,$600,$450,$150,Cash
+    IRA,X2,SPAXX**,Money market,,,,,,Cash
     """);
 Require(fidelityImport.PositionCount == 3 && fidelityImport.Holdings.Count == 2,
     "Fidelity CSV import must skip cash rows and retain all position rows.");
