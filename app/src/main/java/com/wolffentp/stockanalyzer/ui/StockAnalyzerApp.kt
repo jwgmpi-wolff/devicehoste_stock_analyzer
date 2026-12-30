@@ -166,6 +166,8 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
             tableMode = tableMode,
             onTableModeChange = { tableMode = it },
             onShowTradingHours = { showTradingHours = true },
+            onImportFidelity = { fidelityCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain")) },
+            importStatus = state.importStatus,
             modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(padding).padding(horizontal = 16.dp),
             controls = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -217,14 +219,10 @@ private fun Dashboard(state: StockUiState, model: StockViewModel) {
                         enabled = state.modelSettings.marketDataProvider != "Marketstack")
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { fidelityCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain")) }) {
-                        Text("Import Fidelity")
-                    }
                     TextButton(onClick = { coinbaseCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain")) }) {
                         Text("Add Coinbase")
                     }
                 }
-                state.importStatus?.let { Text(it, color = Color(0xFF52625E), fontSize = 13.sp) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = model::backfillHistory, enabled = !state.historyBusy && state.rows.isNotEmpty()) {
                         Text("Backfill history")

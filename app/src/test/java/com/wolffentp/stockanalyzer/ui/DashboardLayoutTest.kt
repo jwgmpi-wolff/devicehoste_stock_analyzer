@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -99,7 +100,25 @@ class DashboardLayoutTest {
         assertContentFraction(0.8f)
     }
 
-    private fun render(size: MutableState<DpSize>, restoration: StateRestorationTester? = null) {
+    @Test
+    fun fidelityImportAndStatusRemainVisibleWhenControlsAreCollapsed() {
+        var imports = 0
+        render(mutableStateOf(DpSize(320.dp, 400.dp)), importStatus = "Import complete", onImportFidelity = { imports++ })
+        compose.onNodeWithTag("dashboard-controls").assertDoesNotExist()
+        compose.onNodeWithText("Import Fidelity").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Import complete").assertIsDisplayed()
+        compose.onNodeWithText("Show controls").performClick()
+        compose.onNodeWithText("Import Fidelity").assertIsDisplayed()
+        compose.onNodeWithText("Import complete").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, imports) }
+    }
+
+    private fun render(
+        size: MutableState<DpSize>,
+        restoration: StateRestorationTester? = null,
+        importStatus: String? = null,
+        onImportFidelity: () -> Unit = {},
+    ) {
         val content: @androidx.compose.runtime.Composable () -> Unit = {
             var tableMode by rememberSaveable { mutableStateOf(false) }
             MaterialTheme {
@@ -107,6 +126,8 @@ class DashboardLayoutTest {
                     tableMode = tableMode,
                     onTableModeChange = { tableMode = it },
                     onShowTradingHours = {},
+                    onImportFidelity = onImportFidelity,
+                    importStatus = importStatus,
                     modifier = Modifier.requiredSize(size.value.width, size.value.height).testTag("dashboard-root"),
                     controls = {
                         Column { repeat(24) { Text("Control $it", Modifier.height(48.dp)) } }

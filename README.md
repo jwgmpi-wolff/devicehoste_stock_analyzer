@@ -11,6 +11,7 @@ Every available project package is indexed below, including older versions. Pref
 
 | Version / source | Package | Download |
 | --- | --- | --- |
+| 1.10.3 / Git LFS | Android APK (debug) | [releases/1.10.3/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.3/StockMovementAnalyzer-debug.apk) |
 | 1.10.2 / Git LFS | Android APK (debug) | [releases/1.10.2/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.2/StockMovementAnalyzer-debug.apk) |
 | 1.10.2 / Git LFS | Windows installer | [releases/1.10.2/StockMovementAnalyzer-Setup-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.2/StockMovementAnalyzer-Setup-arm64.exe) |
 | 1.10.2 / Git LFS | Windows installer | [releases/1.10.2/StockMovementAnalyzer-Setup-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.2/StockMovementAnalyzer-Setup-x64.exe) |
@@ -53,6 +54,8 @@ Git LFS links download the package itself, not a pointer file. Executables witho
 
 Android may require approval to install apps from the download source. Follow the project-specific installation, signing, checksum, and prerequisite instructions elsewhere in this README.
 <!-- project-downloads:end -->
+
+Android 1.10.3 places **Import Fidelity** in the dashboard toolbar and keeps import results visible when controls are collapsed. The debug APK has version code 15; verify it with the [SHA-256 checksum](releases/1.10.3/SHA256SUMS.txt). Windows packages remain at 1.10.2.
 
 ## Screenshots
 
@@ -314,7 +317,7 @@ Prerequisites: Android Studio or JDK 17, Android SDK 35, and an Android 8.0 (API
 
 The dashboard starts with its controls collapsed in landscape or a short window (under 480 dp of dashboard height). **Show controls / Hide controls** expands or collapses the header. Portrait starts expanded; portrait and compact-window expansion choices are saved independently, along with the Cards/Table selection, across rotation and activity recreation.
 
-Expanded controls are capped at 40% of the space below the view toolbar and scroll independently, leaving the remaining area for the watchlist. **Cards**, **Table**, and **23/5 hours & risks** remain available while controls are hidden; the toolbar scrolls horizontally in narrow windows. The table retains its own horizontal and vertical scrolling, cards retain their grid scrolling, and the analysis detail view remains vertically scrollable. Keyboard height is excluded when selecting the default layout mode so editing a symbol does not unexpectedly collapse the controls.
+Expanded controls are capped at 40% of the space below the view toolbar and scroll independently, leaving the remaining area for the watchlist. **Import Fidelity**, **Cards**, **Table**, and **23/5 hours & risks** remain available while controls are hidden; the toolbar scrolls horizontally in narrow windows. The table retains its own horizontal and vertical scrolling, cards retain their grid scrolling, and the analysis detail view remains vertically scrollable. Keyboard height is excluded when selecting the default layout mode so editing a symbol does not unexpectedly collapse the controls.
 
 Compose/Robolectric regression tests measure available content space in portrait, landscape, and short windows, exercise header/list scrolling and view switching, and verify state restoration. Run only these tests with:
 
@@ -338,7 +341,7 @@ If Yahoo Finance is unreachable, throttles the device, changes its response cont
 
 Entering a valid symbol and tapping the add icon saves it to the device watchlist. Use the pencil icon on a stock card to log positive whole or fractional shares and an optional nonnegative average cost. Use the trash icon to remove one symbol, or the clear-watchlist icon in the top bar to remove all symbols. Destructive actions require confirmation.
 
-Use **Import Fidelity** to load a Fidelity Portfolio Positions or Positions All Accounts CSV as the primary portfolio snapshot. Positions for the same symbol across accounts are combined by summing quantity and total cost basis; cash/core rows are skipped. Missing cost basis remains unknown. A later Fidelity import replaces prior Fidelity-imported positions while preserving unrelated manual and Coinbase-only rows.
+On Android, use **Import Fidelity** in the dashboard toolbar, even when controls are collapsed, to load a Fidelity Portfolio Positions or Positions All Accounts CSV as the primary portfolio snapshot. Positions for the same symbol across accounts are combined by summing quantity and total cost basis; cash/core rows are skipped. Missing cost basis remains unknown. A later Fidelity import replaces prior Fidelity-imported positions while preserving unrelated manual and Coinbase-only rows.
 
 Use **Add Coinbase** to load a Coinbase transaction-history CSV as an additive crypto source. Transactions are replayed chronologically, fees are included in acquisition cost, and remaining quantity uses estimated weighted-average cost. Crypto assets map to market symbols such as `BTC-USD` and `USDC-USD`. Coinbase cannot overwrite a symbol owned by the primary Fidelity snapshot.
 

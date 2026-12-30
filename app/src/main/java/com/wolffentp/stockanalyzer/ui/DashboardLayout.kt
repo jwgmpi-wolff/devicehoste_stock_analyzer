@@ -25,15 +25,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun DashboardLayout(
     tableMode: Boolean,
     onTableModeChange: (Boolean) -> Unit,
     onShowTradingHours: () -> Unit,
+    onImportFidelity: () -> Unit,
+    importStatus: String?,
     modifier: Modifier = Modifier,
     controls: @Composable () -> Unit,
     content: @Composable () -> Unit,
@@ -54,10 +58,12 @@ internal fun DashboardLayout(
                 TextButton(onClick = {
                     if (compact) compactExpanded = !expanded else portraitExpanded = !expanded
                 }) { Text(if (expanded) "Hide controls" else "Show controls") }
+                TextButton(onClick = onImportFidelity) { Text("Import Fidelity") }
                 FilterChip(selected = !tableMode, onClick = { onTableModeChange(false) }, label = { Text("Cards") })
                 FilterChip(selected = tableMode, onClick = { onTableModeChange(true) }, label = { Text("Table") })
                 TextButton(onClick = onShowTradingHours) { Text("23/5 hours & risks") }
             }
+            importStatus?.let { Text(it, color = Color(0xFF52625E), fontSize = 13.sp) }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val controlsHeight = maxHeight * 0.4f
                 Column(Modifier.fillMaxSize()) {
