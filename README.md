@@ -11,6 +11,11 @@ Every available project package is indexed below, including older versions. Pref
 
 | Version / source | Package | Download |
 | --- | --- | --- |
+| 1.10.4 / Git LFS | Android APK (debug) | [releases/1.10.4/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.4/StockMovementAnalyzer-debug.apk) |
+| 1.10.4 / Git LFS | Windows installer | [releases/1.10.4/StockMovementAnalyzer-Setup-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.4/StockMovementAnalyzer-Setup-arm64.exe) |
+| 1.10.4 / Git LFS | Windows installer | [releases/1.10.4/StockMovementAnalyzer-Setup-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.4/StockMovementAnalyzer-Setup-x64.exe) |
+| 1.10.4 / Git LFS | Windows executable | [releases/1.10.4/StockMovementAnalyzer-Windows-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.4/StockMovementAnalyzer-Windows-arm64.exe) |
+| 1.10.4 / Git LFS | Windows executable | [releases/1.10.4/StockMovementAnalyzer-Windows-x64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.4/StockMovementAnalyzer-Windows-x64.exe) |
 | 1.10.3 / Git LFS | Android APK (debug) | [releases/1.10.3/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.3/StockMovementAnalyzer-debug.apk) |
 | 1.10.2 / Git LFS | Android APK (debug) | [releases/1.10.2/StockMovementAnalyzer-debug.apk](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.2/StockMovementAnalyzer-debug.apk) |
 | 1.10.2 / Git LFS | Windows installer | [releases/1.10.2/StockMovementAnalyzer-Setup-arm64.exe](https://media.githubusercontent.com/media/jwgmpi-wolff/devicehoste_stock_analyzer/main/releases/1.10.2/StockMovementAnalyzer-Setup-arm64.exe) |
@@ -55,7 +60,7 @@ Git LFS links download the package itself, not a pointer file. Executables witho
 Android may require approval to install apps from the download source. Follow the project-specific installation, signing, checksum, and prerequisite instructions elsewhere in this README.
 <!-- project-downloads:end -->
 
-Android 1.10.3 places **Import Fidelity** in the dashboard toolbar and keeps import results visible when controls are collapsed. The debug APK has version code 15; verify it with the [SHA-256 checksum](releases/1.10.3/SHA256SUMS.txt). Windows packages remain at 1.10.2.
+Version 1.10.4 adds prediction-score and estimated-price-target columns to Android and Windows. The Android debug APK has version code 16; verify the packages with the [SHA-256 checksums](releases/1.10.4/SHA256SUMS.txt). Android 1.10.3 placed **Import Fidelity** in the dashboard toolbar and kept import results visible when controls were collapsed.
 
 ## Screenshots
 
