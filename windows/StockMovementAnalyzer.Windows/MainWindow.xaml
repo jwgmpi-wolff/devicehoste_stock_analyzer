@@ -171,6 +171,8 @@
                     <DataGridTextColumn Header="Technical" Binding="{Binding Technical}" ElementStyle="{StaticResource TechnicalCell}" IsReadOnly="True" Width="90"/>
                     <DataGridTextColumn Header="Projected range" Binding="{Binding TechnicalRange}" ElementStyle="{StaticResource TechnicalCell}" IsReadOnly="True" Width="135"/>
                     <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence}" ElementStyle="{StaticResource TechnicalCell}" IsReadOnly="True" Width="85"/>
+                    <DataGridTextColumn Header="Prediction score" Binding="{Binding PredictionScore}" ElementStyle="{StaticResource TechnicalCell}" IsReadOnly="True" Width="120"/>
+                    <DataGridTextColumn Header="Est. price target" Binding="{Binding PriceTarget}" ElementStyle="{StaticResource TechnicalCell}" IsReadOnly="True" Width="155"/>
                     <DataGridTextColumn Header="Profile guidance" Binding="{Binding AdviceSummary}" IsReadOnly="True" Width="240"/>
                     <DataGridTextColumn Header="Local model" Binding="{Binding ModelResult}" ElementStyle="{StaticResource ModelCell}" IsReadOnly="True" Width="135"/>
                     <DataGridTextColumn Header="Quantity" Binding="{Binding Quantity, UpdateSourceTrigger=PropertyChanged}" Width="82"/>

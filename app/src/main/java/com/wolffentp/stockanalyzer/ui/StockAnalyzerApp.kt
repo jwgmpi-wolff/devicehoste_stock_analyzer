@@ -366,6 +366,8 @@ private fun StockTableHeader() {
         TableCell("Technical", 100.dp, FontWeight.Bold)
         TableCell("Projected range", 146.dp, FontWeight.Bold)
         TableCell("Confidence", 92.dp, FontWeight.Bold)
+        TableCell("Prediction score", 120.dp, FontWeight.Bold)
+        TableCell("Est. price target", 155.dp, FontWeight.Bold)
         TableCell("Profile guidance", 220.dp, FontWeight.Bold)
         TableCell("Rel. volume", 96.dp, FontWeight.Bold)
         TableCell("Holding", 250.dp, FontWeight.Bold)
@@ -405,6 +407,8 @@ private fun StockTableRow(row: StockRowState, traderProfile: TraderProfile, onCl
         TableCell(technicalLabel(result), 100.dp, FontWeight.Bold, technicalColor)
         TableCell(priceRangeText(result), 146.dp, color = technicalColor)
         TableCell(result?.let { "${it.confidence}%" } ?: "Unavailable", 92.dp, FontWeight.Bold, technicalColor)
+        TableCell(predictionScoreText(result), 120.dp, FontWeight.Bold, technicalColor)
+        TableCell(priceTargetText(result), 155.dp, color = technicalColor)
         TableCell(TraderAdvicePolicy.evaluate(result, traderProfile).summary, 220.dp)
         TableCell(relativeVolumeText(row), 96.dp)
         TableCell(holdingText(row), 250.dp)
@@ -511,6 +515,7 @@ private fun StockGridCard(
             Text("Technical analysis: ${technicalLabel(result)}", color = color, fontWeight = FontWeight.Bold)
             result?.historicalAsOf?.let { Text("Historical as of ${it.formatTimestamp()}; not a live setup.", fontSize = 13.sp) }
             Text("Projected ${horizon.label} range: ${priceRangeText(result)}", color = Color(0xFF3F3F45), fontSize = 13.sp)
+            Text("Prediction score: ${predictionScoreText(result)} · Est. price target: ${priceTargetText(result)}", fontSize = 13.sp)
             Text("${traderProfile.label}: ${TraderAdvicePolicy.evaluate(result, traderProfile).summary}", fontSize = 13.sp)
             Text(
                 row.modelReview?.takeIf { it.traderProfile == traderProfile }?.let { "Local ${it.model}: ${it.recommendation} · ${String.format(Locale.US, "$%,.2f-$%,.2f", it.low, it.high)}" }
@@ -953,6 +958,17 @@ private fun priceRangeText(result: AnalysisResult?): String = result?.projectedP
     String.format(Locale.US, "$%,.2f - $%,.2f", range.low, range.high)
 } ?: "Unavailable"
 
+internal fun predictionScoreText(result: AnalysisResult?): String =
+    result?.takeIf { it.recommendation != Recommendation.UNAVAILABLE }?.let {
+        "${it.confidence}%" + if (it.historicalAsOf != null) " (saved)" else ""
+    } ?: "Unavailable"
+
+internal fun priceTargetText(result: AnalysisResult?): String =
+    result?.takeIf { it.recommendation != Recommendation.UNAVAILABLE }?.projectedPriceRange?.let { range ->
+        String.format(Locale.US, "$%,.2f", range.low / 2 + range.high / 2) +
+            " (${result.horizon.label}${if (result.historicalAsOf != null) ", saved" else ""})"
+    } ?: "Unavailable"
+
 private fun technicalLabel(result: AnalysisResult?): String =
     (if (result?.historicalAsOf != null) "HISTORICAL " else "") + recommendationLabel(result?.recommendation)
 
@@ -960,6 +976,8 @@ private fun recommendationText(result: AnalysisResult) = buildString {
     appendLine("Analysis: ${technicalLabel(result)}")
     result.historicalAsOf?.let { appendLine("Scenario from ${it.formatTimestamp()}; not a current price target or live trade signal.") }
     appendLine("Projected ${result.horizon.label} price range: ${priceRangeText(result)}")
+    appendLine("Prediction score: ${predictionScoreText(result)} (signal strength, not a calibrated probability).")
+    appendLine("Estimated ${result.horizon.label} price target: ${priceTargetText(result)} (range midpoint, not a guarantee).")
     append("The action follows the validated weighted signal score. The range estimates recent realized movement over the selected horizon and is not a guaranteed target or order price.")
 }
 

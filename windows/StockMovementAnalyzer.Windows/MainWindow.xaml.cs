@@ -496,6 +496,7 @@ public sealed class StockRow(
     string? holdingSource = null) : INotifyPropertyChanged
 {
     private string price = "-", extendedSession = "-", overnightGrid = "Unavailable", preMarketGrid = "Unavailable", afterHoursGrid = "Unavailable", technical = "-", technicalRange = "-", confidence = "-", modelResult = "-", modelRationale = "Waiting";
+    private string predictionScore = "Unavailable", priceTarget = "Unavailable";
     private string holdingValue = "-", estimatedGainLoss = "-", relativeVolume = "-";
     private string technicalSummary = "Analysis has not refreshed yet.", sourceDetails = "Not available.", indicatorDetails = "Not calculated.";
     private string signalDetails = "Not calculated.", newsDetails = "No news evidence loaded.", modelDetails = "Local model review pending.";
@@ -525,6 +526,8 @@ public sealed class StockRow(
     public string Technical { get => technical; private set => Set(ref technical, value); }
     public string TechnicalRange { get => technicalRange; private set => Set(ref technicalRange, value); }
     public string Confidence { get => confidence; private set => Set(ref confidence, value); }
+    public string PredictionScore { get => predictionScore; private set => Set(ref predictionScore, value); }
+    public string PriceTarget { get => priceTarget; private set => Set(ref priceTarget, value); }
     public string ModelResult { get => modelResult; private set => Set(ref modelResult, value); }
     public string ModelRationale { get => modelRationale; private set => Set(ref modelRationale, value); }
     public string HoldingValue { get => holdingValue; private set => Set(ref holdingValue, value); }
@@ -609,9 +612,13 @@ public sealed class StockRow(
         Technical = (value.HistoricalAsOf is null ? "" : "HISTORICAL ") + value.Recommendation.ToString().ToUpperInvariant();
         TechnicalRange = value.ProjectedPriceRange is null ? "Unavailable" : $"{value.ProjectedPriceRange.Low:C2} - {value.ProjectedPriceRange.High:C2}";
         Confidence = $"{value.Confidence}%";
+        var savedSuffix = value.HistoricalAsOf is null ? "" : " (saved)";
+        PredictionScore = value.Recommendation == Recommendation.Unavailable ? "Unavailable" : $"{value.Confidence}%{savedSuffix}";
+        PriceTarget = value.Recommendation != Recommendation.Unavailable && value.ProjectedPriceRange is { } range
+            ? $"{range.Low / 2 + range.High / 2:C2} ({value.Horizon.Label}{(value.HistoricalAsOf is null ? "" : ", saved")})" : "Unavailable";
         TechnicalBrush = DirectionBrushes.For(value.Direction);
         ModelRationale = value.Reason;
-        TechnicalSummary = $"{Technical} · {TechnicalRange} · Confidence {Confidence}";
+        TechnicalSummary = $"{Technical} · {TechnicalRange} · Confidence {Confidence}\nPrediction score: {PredictionScore} (signal strength, not probability). Estimated {value.Horizon.Label} price target: {PriceTarget} (range midpoint, not a guarantee).";
         var basis = value.HistoricalAsOf is { } asOf ? $"HISTORICAL as of {asOf:O}; not live. Range is a scenario from that date." : "Provider evidence validated at refresh.";
         SourceDetails = $"Basis: {basis}\nProvider: {value.Provider}\nRetrieved: {value.RetrievedAt.LocalDateTime:g}\nLatest source: {value.LastDataTimestamp?.LocalDateTime:g}\nSource age: {value.SourceAgeMinutes?.ToString() ?? "Unavailable"} minutes\nCandle interval: {value.CandleIntervalMinutes} minute(s)\nLast overnight: {OvernightGrid}\nPre/After market: {ExtendedSession}\nReference price: {Price}";
         IndicatorDetails = value.Indicators is null ? "Indicators were not calculated because live-data validation failed." :
@@ -642,7 +649,7 @@ public sealed class StockRow(
         ResetFlashes();
         RefreshChange = "Unavailable";
         RefreshChangeBrush = DirectionBrushes.Neutral;
-        Price = ExtendedSession = PreMarketGrid = Technical = TechnicalRange = Confidence = "Unavailable";
+        Price = ExtendedSession = PreMarketGrid = Technical = TechnicalRange = Confidence = PredictionScore = PriceTarget = "Unavailable";
         currentPrice = null;
         UpdateHoldingMetrics();
         RelativeVolume = "Unavailable";

@@ -65,6 +65,8 @@ The Windows views below use isolated, illustrative sample data, not live quotes 
 
 The grid includes **$$ change** beside **Price**, showing the dollar difference between consecutive refreshes. History collection, dataset generation, local fine-tuning, model discovery, and the optional auto-trainer schedule are available above the grid. Detailed diagnostics stay behind **View logs**.
 
+On Windows and Android, **Prediction score** repeats the existing confidence (absolute normalized weighted signal strength, not a probability or backtested accuracy). **Est. price target** is the midpoint of the existing projected range, based on recent price behavior and available market signals; it is not a guaranteed price or order. The target shows the horizon used by its analysis, which may differ from the selected horizon until refreshed. Both are unavailable when the analysis cannot be validated. Values marked **saved** are historical scenarios from the as-of date in stock details, not current predictions or targets. Android also displays these estimates on cards.
+
 ![Windows dashboard with refresh dollar changes, local training controls, and an evidence pane](docs/screenshots/windows-dashboard.png)
 
 ### Logs and diagnostics

@@ -25,6 +25,7 @@ import com.wolffentp.stockanalyzer.domain.Candle
 import com.wolffentp.stockanalyzer.domain.Horizon
 import com.wolffentp.stockanalyzer.domain.MarketSnapshot
 import com.wolffentp.stockanalyzer.domain.Quote
+import com.wolffentp.stockanalyzer.domain.ProjectedPriceRange
 import com.wolffentp.stockanalyzer.domain.StockMovementAnalyzer
 import java.time.Instant
 import com.wolffentp.stockanalyzer.domain.TraderProfile
@@ -44,6 +45,40 @@ import org.robolectric.annotation.ConscryptMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class TraderProfileUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun predictionColumnsUseExistingScoreAndRangeAndLabelSavedEstimates() {
+        val at = Instant.parse("2026-08-11T15:00:00Z")
+        val candles = (0 until 30).map { index ->
+            val close = 100.0 + index
+            Candle(at.minusSeconds((30L - index) * 60), close, close + 1, close - 1, close, 1000)
+        }
+        val result = StockMovementAnalyzer().analyze(
+            MarketSnapshot("TEST", "Fixture", at, 1, Quote("TEST", 129.0, at, "Fixture"), candles),
+            Horizon.TEN, at,
+        ).copy(confidence = 42, projectedPriceRange = ProjectedPriceRange(90.0, 110.0))
+        assertEquals("42%", predictionScoreText(result))
+        assertEquals("$100.00 (10m)", priceTargetText(result))
+        val saved = result.copy(historicalAsOf = at)
+        assertEquals("42% (saved)", predictionScoreText(saved))
+        assertEquals("$100.00 (10m, saved)", priceTargetText(saved))
+        assertEquals("Unavailable", priceTargetText(result.copy(projectedPriceRange = null)))
+        val unavailable = result.copy(recommendation = Recommendation.UNAVAILABLE)
+        assertEquals("Unavailable", predictionScoreText(unavailable))
+        assertEquals("Unavailable", priceTargetText(unavailable))
+        assertEquals("Unavailable", predictionScoreText(null))
+        assertEquals("Unavailable", priceTargetText(null))
+
+        compose.setContent {
+            MaterialTheme {
+                StockTable(listOf(StockRowState("TEST", analysis = saved)), TraderProfile.DAY_TRADER, onSelect = {})
+            }
+        }
+        compose.onNodeWithText("Prediction score").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("42% (saved)").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Est. price target").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("$100.00 (10m, saved)").performScrollTo().assertIsDisplayed()
+    }
 
     @Test
     fun everyTraderTypeCanBeSelectedAndSurvivesRecreation() {

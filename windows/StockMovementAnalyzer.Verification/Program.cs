@@ -85,6 +85,24 @@ var stale = engine.Analyze(Snapshot(now.AddHours(-1), index => 100.0 + index), h
 Require(stale.Direction == Direction.NeutralInsufficientData && stale.Recommendation == Recommendation.Unavailable && stale.ProjectedPriceRange is null,
     "Stale fixture must fail closed.");
 
+var predictionRow = new StockRow("TEST", null, null);
+predictionRow.ApplyTechnical(rising with { Confidence = 42, ProjectedPriceRange = new ProjectedPriceRange(90, 110) });
+Require(predictionRow.PredictionScore == "42%" && predictionRow.PriceTarget == $"{100.0:C2} (10m)",
+    "Prediction columns must display the existing signal strength and projected-range midpoint.");
+predictionRow.ApplyTechnical(rising with { Confidence = 42, ProjectedPriceRange = new ProjectedPriceRange(90, 110), HistoricalAsOf = now });
+Require(predictionRow.PredictionScore == "42% (saved)" && predictionRow.PriceTarget == $"{100.0:C2} (10m, saved)" &&
+        predictionRow.SourceDetails.Contains("HISTORICAL as of"),
+    "Saved estimates must remain labeled as historical scenarios.");
+predictionRow.ApplyTechnical(stale);
+Require(predictionRow.PredictionScore == "Unavailable" && predictionRow.PriceTarget == "Unavailable",
+    "Unvalidated analysis must not display prediction estimates.");
+predictionRow.ApplyTechnical(rising with { ProjectedPriceRange = null });
+Require(predictionRow.PredictionScore != "Unavailable" && predictionRow.PriceTarget == "Unavailable",
+    "A missing projected range must not invent a target.");
+predictionRow.ApplyDataError("Isolated refresh failure.");
+Require(predictionRow.PredictionScore == "Unavailable" && predictionRow.PriceTarget == "Unavailable",
+    "A refresh failure must clear both prediction columns.");
+
 var offHoursNow = DateTimeOffset.Parse("2026-08-12T01:30:00Z");
 var offHoursLatest = offHoursNow.AddHours(-4);
 var offHours = engine.Analyze(Snapshot(offHoursLatest, index => 100.0 + index), horizon, offHoursNow);
